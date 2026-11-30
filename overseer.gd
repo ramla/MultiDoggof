@@ -33,8 +33,8 @@ var game_settings = {
 		"priority_multiplier" = 4
 	},
 	"admiral" = {
-		"spawn_east" = Vector2(640,320),
-		"spawn_west" = Vector2(450,320), #test spawn positions atm, move to bases maybe
+		"spawn_east" = Vector2(1100,550),
+		# "spawn_west" = Vector2(100,100), #test spawn positions
 		"min_speed" = 10,
 		"max_speed" = 25,
 		"game_speed_multiplier" = 1,
