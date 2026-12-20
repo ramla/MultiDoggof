@@ -94,13 +94,7 @@ func randomize_codenames():
 	#print(local_id, "codename set 2: ", codename_set_t2)
 
 func randomize_objective_set():
-	var objective_set = [false,false,false]
-	var prio_objective_in_set = randi() % 3
-	for n in 3:
-#		print("objective set iteartion ", n, ", prio_obj = ", prio_objective_in_set)
-		if n == prio_objective_in_set:
-			objective_set[n] = true
-	return objective_set
+	return GameRules.objective_priority_set(randi() % 3)
 
 @rpc("reliable")
 func distribute_objectives(in_objectives):
@@ -276,12 +270,8 @@ func _on_ready_for_round():
 
 func is_all_clients_state(in_expected_state):
 	client_state_check_timer.stop()
-	var all_states_match = true
 	print("HOST checking clients states match? checklist: ", client_state_checklist)
-	for i in client_state_checklist:
-		if client_state_checklist[i] != in_expected_state:
-			all_states_match = false
-	if all_states_match:
+	if GameRules.all_clients_reached_state(client_state_checklist, in_expected_state):
 		proceed_to_next_phase(in_expected_state)
 #		clients_ready = false
 		client_state_checklist_initialized = false

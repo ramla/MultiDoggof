@@ -79,26 +79,13 @@ func _process(_delta):
 		%MotivationalLabel["text"] = "Starting in " + str(countdown+1)
 
 func are_we_there_yet():
-	all_ready = true
-	#print("are we there yet?")
-	for id in playerbase:
-		var player = playerbase[id]
-		#print(player)
-		if !player["is_ready"]:
-			all_ready = false
+	all_ready = GameRules.are_all_players_ready(playerbase)
 
 func team_count():
-	team1_count = 0
-	team2_count = 0
-	all_in_team = true
-	for id in playerbase:
-		var player = playerbase[id]
-		if player["team"] == -1:
-			team1_count += 1
-		elif player["team"] == 1:
-			team2_count += 1
-	if team1_count + team2_count != len(playerbase):
-		all_in_team = false
+	var counts = GameRules.count_team_assignments(playerbase)
+	team1_count = counts["team1"]
+	team2_count = counts["team2"]
+	all_in_team = counts["all_in_team"]
 	%PlayerCount1.text = str(team1_count)
 	%PlayerCount2.text = str(team2_count)
 	if local_team == -1:
@@ -237,20 +224,9 @@ func announce_message(multi_id, message):
 	infobox.text += playerbase[multi_id]["playername"] + ": " + str(message)
 
 func get_team_least_players():
-	var teamdelta = 0
-	var randval = randi() % 2
-	for id in playerbase:
-		var player = playerbase[id]
-		teamdelta += player["team"]
-	print("random team value: ", randval, " teamdelta: ", teamdelta)
-	if teamdelta > 0:
-		default_team = -1
-	elif teamdelta < 0:
-		default_team = 1
-	elif teamdelta == 0 && randval == 0:
-		default_team = -1
-	else: 
-		default_team = 1
+	var tie_breaker = randi() % 2
+	default_team = GameRules.team_with_fewer_players(playerbase, tie_breaker)
+	print("random team tie-breaker: ", tie_breaker)
 	return default_team
 
 func _on_upnp_button_toggled(toggle_position):
