@@ -8,7 +8,6 @@ signal no_aviation_fuel
 var mission_range
 var cooldown_ready = false
 var recon_wings = Overseer.game_settings["admiral"]["recon_wings"]
-var anim_timer = Timer.new()
 var ordered_position = Vector2.ZERO
 var mission_duration
 

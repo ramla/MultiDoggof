@@ -13,7 +13,21 @@ var playerbase
 #var team: int
 #var source
 #enum ScoreSource { AdmiralDamaged, AdmiralDestroyed, ObjectiveDamaged, ObjectiveDestroyed }
+static func from_events(in_playerbase: Dictionary, events: Array) -> ScoreSheet:
+	var projection = ScoreSheet.new()
+	projection.init(in_playerbase)
+	for event in events:
+		projection.process_event(event)
+	projection.process_scores()
+	return projection
+
+
 func init(in_playerbase):
+	team_scores = { "t1" = 0, "t2" = 0 }
+	individual_scores.clear()
+	individual_scores_objective.clear()
+	individual_scores_pvp.clear()
+	individual_scores_array.clear()
 	playerbase = in_playerbase
 	for id in playerbase:
 		individual_scores[id] = 0
@@ -37,15 +51,17 @@ func process_scores():
 	individual_scores_array.sort_custom(sort_desc_by_total)
 
 func create_array():
+	individual_scores_array.clear()
 	var i = 0
 	for id in individual_scores:
 		individual_scores_array.insert(i,[id, individual_scores[id], individual_scores_objective[id], individual_scores_pvp[id]])
 
 func sort_desc_by_total(a,b):
-	#if a[0][1] > b[0][1]:
 	if a[1] > b[1]:
 		return true
-	else: return false
+	if a[1] < b[1]:
+		return false
+	return a[0] < b[0]
 #
 #func get_individual_scores_array():
 	#return individual_scores_array

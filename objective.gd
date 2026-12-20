@@ -95,12 +95,13 @@ func get_tick():
 @rpc("any_peer", "call_local")
 func lose_health(damage):
 	var attacker_id = multiplayer.get_remote_sender_id()
-	health -= damage
-	if health <= 0:
+	var damage_result = GameRules.objective_damage_result(health, damage)
+	health = damage_result["health"]
+	if damage_result["destroyed"]:
 		destroy(attacker_id)
-		attribute_score(damage, attacker_id, ScoredEvent.ScoreSource.ObjectiveDestroyed)
+		attribute_score(damage, attacker_id, damage_result["score_source"])
 	else:
-		attribute_score(damage, attacker_id, ScoredEvent.ScoreSource.ObjectiveDamaged)
+		attribute_score(damage, attacker_id, damage_result["score_source"])
 
 func get_team_scores():
 	#var score_enemy = value * hitpoints_lost
@@ -124,12 +125,7 @@ func destroy(attacker_id):
 func attribute_score(damage, attacker_id, source):
 	if attacker_id == multiplayer.get_unique_id():
 		var scored_event = ScoredEvent.new()
-		var points #= damage * value #not gonna go this way probs
-		match source:
-			ScoredEvent.ScoreSource.ObjectiveDamaged:
-				points = Overseer.game_settings["scoring"]["objective_damaged"]
-			ScoredEvent.ScoreSource.ObjectiveDestroyed:
-				points = Overseer.game_settings["scoring"]["objective_destroyed"]
+		var points = GameRules.score_value_for_source(Overseer.game_settings["scoring"], source)
 		scored_event.init(get_tick(), points, attacker_id, local_team, source, priority_enemy)
 		event_tracker.store_event(scored_event)
 	

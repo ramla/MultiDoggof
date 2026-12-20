@@ -105,6 +105,8 @@ func _on_connection_failed():
 func _on_connected_to_server():
 	# The ENet peer ID is authoritative only after the connection completes.
 	local_id = multiplayer.get_unique_id()
+	if not multiplayer.peer_disconnected.is_connected(_on_player_disconnected):
+		multiplayer.peer_disconnected.connect(_on_player_disconnected)
 	if Overseer.debug["quick_launch"]:
 		#commenting all team autoselect code
 		#local_team = get_team_least_players()
@@ -118,7 +120,15 @@ func _on_server_disconnected():
 	
 func _on_player_disconnected(id):
 	infobox.text += "Player id " + str(id) + "disconnected from server"
+	playerbase = GameRules.remove_lobby_player(playerbase, id)
+	if lobby_players.has(id):
+		lobby_players[id].queue_free()
+		lobby_players.erase(id)
 	$Game.handle_disconnected_player(id)
+	if hosting:
+		_refresh_launch_countdown()
+	else:
+		team_count()
 
 func _on_host_buttonpress():
 	if not hosting:
@@ -155,7 +165,7 @@ func _on_join_buttonpress():
 	settingsmanager.set_setting("user", "last_server", addressbox.text)
 
 func launch(new_playerbase):
-	$Game.reset(new_playerbase, local_team)
+	$Game.begin_match(new_playerbase, local_team)
 	$ScoreTable.update_players(new_playerbase)
 	$Menu.hide()
 	$Game.show()
@@ -227,12 +237,7 @@ func update_player(in_multi_id, in_os_id, in_playername, in_is_ready = false, in
 	for id in lobby_players:
 		lobby_players[id].refresh_team_color(local_team)
 
-	playerbase[in_multi_id] = {
-		"os_id" = in_os_id,
-		"playername" = in_playername,
-		"is_ready" = in_is_ready,
-		"team" = in_team
-		}
+	playerbase = GameRules.upsert_lobby_player(playerbase, in_multi_id, GameRules.lobby_player_record(in_os_id, in_playername, in_is_ready, in_team))
 
 @rpc("reliable")
 func announce_game_settings():
@@ -297,8 +302,9 @@ func _on_start_timer_timeout():
 	team_count()
 	if not GameRules.lobby_can_launch(hosting, launched, playerbase):
 		return
-	begin_match(playerbase)
-	begin_match.rpc(playerbase)
+	var roster_snapshot = GameRules.lobby_roster_snapshot(playerbase)
+	begin_match(roster_snapshot)
+	begin_match.rpc(roster_snapshot)
 
 func _on_tick():
 	_refresh_launch_countdown()

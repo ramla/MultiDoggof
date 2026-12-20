@@ -16,5 +16,9 @@ func init(in_tick, in_score, in_player_id, in_team, in_source, in_priority = fal
 	team = in_team
 	source = in_source
 	if in_priority:
-		score = score * Overseer.game_settings["scoring"]["priority_multiplier"]
+		score = GameRules.apply_priority_multiplier(
+			score,
+			true,
+			Overseer.game_settings["scoring"]["priority_multiplier"]
+		)
 		print("score multiplied")

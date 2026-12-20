@@ -3,6 +3,7 @@ extends Node2D
 const MatchPhaseFlow = preload("res://match_phase_flow.gd")
 const MatchLifecycle = preload("res://match_lifecycle.gd")
 const ClientState = MatchPhaseFlow.ClientState
+const MatchPhase = MatchPhaseFlow.MatchPhase
 
 signal game_over
 signal basic_init_ready
@@ -37,6 +38,7 @@ var status_successfully_sent = false
 
 var local_state = ClientState.Lobby
 var expected_state = ClientState.Lobby
+var match_phase = MatchPhase.Lobby
 
 var pre_round_timer = Timer.new()
 var round_timer = Timer.new()
@@ -101,6 +103,8 @@ func randomize_objective_set():
 
 @rpc("reliable")
 func distribute_objectives(in_objectives):
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.ObjectivesDistributed):
+		return
 	local_objective_priorities = in_objectives
 	#print(local_id, " received objectives ", in_objectives)
 	objectives_received = true
@@ -117,7 +121,7 @@ func distribute_codenames(in_codename_set):
 
 func load_objectives():
 	var i = 0
-	MatchLifecycle.clear_spawned_entities($Level, objectives)
+	MatchLifecycle.clear_registered_entities($Level, objectives)
 	for spawnpoint in game_settings["objective"]["spawns"]:
 		var objective_priority_t1 = local_objective_priorities[i]
 		var objective_priority_t2 = local_objective_priorities[i+6]
@@ -137,17 +141,43 @@ func load_objectives():
 	print(local_id, " loaded objectives")
 
 func reset(new_admirals,new_local_team):
+	begin_match(new_admirals, new_local_team)
+
+
+func begin_match(new_admirals, new_local_team):
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.ResetToLobby):
+		return
 	self.local_id = get_tree().get_multiplayer().get_unique_id()
 	self.hosting = get_tree().get_multiplayer().is_server()
 	
-	MatchLifecycle.clear_spawned_entities($Admirals, admirals)
+	MatchLifecycle.clear_match_entities($Admirals, $Level, admirals, objectives)
+	MatchLifecycle.clear_transient_nodes($Ghosts)
+	$EventTracker.reset_events()
 	running = false
 	clients_ready = false
+	ready_to_receive = false
+	status_successfully_sent = false
+	objectives_received = false
+	client_state_checklist.clear()
+	client_state_queue.clear()
+	client_state_checklist_initialized = false
+	local_state = ClientState.Lobby
+	expected_state = ClientState.Lobby
+	tick = 0
+	local_objective_priorities = null
+	codename_set_t1 = null
+	codename_set_t2 = null
+	codename_set = null
 	pre_round_timer.stop()
 	round_timer.stop()
 	post_round_timer.stop()
 	fail_timer.stop()
 	client_state_check_timer.stop()
+	ticktimer.stop()
+	fail_timer.one_shot = true
+	fail_timer.wait_time = .2
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.MatchLaunched):
+		return
 	
 	playerbase = new_admirals
 	game_settings = Overseer.game_settings
@@ -174,10 +204,12 @@ func reset(new_admirals,new_local_team):
 		update_client_state.rpc_id(1, local_id, local_state)
 		print(local_id, " called update_client_state ", str(local_state), " (waiting 4 spawn)")
 		
-	start_round_timer_chain()
+	begin_pre_round()
 
 @rpc("reliable", "call_local")
 func spawn(in_playerbase):
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.AdmiralsSpawned):
+		return
 	playerbase = in_playerbase
 	for id in playerbase:
 		var admiral = playerbase[id]
@@ -202,7 +234,7 @@ func init_client_state_checklist(in_admirals):
 	client_state_checklist_initialized = true
 	print(local_id, " ClientState checklist initialized w/ false for each client id.")
 
-func start_round_timer_chain():
+func begin_pre_round() -> void:
 	pre_round_timer.wait_time = game_settings["pre_round_length"]
 	round_timer.wait_time = game_settings["round_length"]
 	post_round_timer.wait_time = game_settings["post_round_length"]
@@ -214,8 +246,13 @@ func start_round_timer_chain():
 	print(local_id, " started pre_round_timer")
 
 func handle_disconnected_player(id):
-	if running:
-		admirals[id].disconnect_admiral()
+	var disconnected_admiral = admirals.get(id)
+	if running and is_instance_valid(disconnected_admiral):
+		disconnected_admiral.disconnect_admiral()
+	if client_state_checklist.has(id):
+		client_state_checklist.erase(id)
+		if hosting and client_state_checklist_initialized:
+			is_all_clients_state(expected_state)
 	get_owner().playerbase.erase(id)
 
 func _on_pre_round_timer_timeout():
@@ -230,15 +267,21 @@ func _on_pre_round_timer_timeout():
 @rpc("call_local", "reliable")
 func start_round_timer():
 	if !running:
-		ready_to_receive = true
-		pre_round_timer.stop()
-		running = true
-		round_timer.start()
-		clients_ready = false
-		admirals[local_id].start_round()
-		tick = 0
-		ticktimer.start()
-		print(local_id, " started round timer")
+		begin_round()
+
+
+func begin_round() -> void:
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.RoundStarted):
+		return
+	ready_to_receive = true
+	pre_round_timer.stop()
+	running = true
+	round_timer.start()
+	clients_ready = false
+	admirals[local_id].start_round()
+	tick = 0
+	ticktimer.start()
+	print(local_id, " started round timer")
 
 func _on_round_timer_timeout():
 	if hosting:
@@ -246,12 +289,36 @@ func _on_round_timer_timeout():
 
 @rpc("call_local","reliable")
 func start_post_round_timer():
+	begin_post_round()
+
+
+func begin_post_round() -> void:
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.RoundEnded):
+		return
+	ticktimer.stop()
 	$EventTracker.transmit_events()
 	post_round_timer.start()
 	admirals[local_id].start_post_round()
 
 func _on_post_round_timer_timeout():
+	end_match()
+
+
+func end_match() -> void:
+	if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.MatchEnded):
+		return
 	running = false
+	clients_ready = false
+	ready_to_receive = false
+	client_state_checklist.clear()
+	client_state_checklist_initialized = false
+	expected_state = ClientState.Lobby
+	pre_round_timer.stop()
+	round_timer.stop()
+	post_round_timer.stop()
+	fail_timer.stop()
+	client_state_check_timer.stop()
+	ticktimer.stop()
 	var local_admiral = admirals.get(local_id)
 	if is_instance_valid(local_admiral):
 		local_admiral.get_node("HUD").visible = false
@@ -261,6 +328,14 @@ func _on_post_round_timer_timeout():
 		update_client_state.rpc_id(1, local_id, local_state)
 
 	game_over.emit()
+
+
+func _advance_match_phase(event: int) -> bool:
+	if not MatchPhaseFlow.can_transition_match_phase(match_phase, event):
+		return false
+	match_phase = MatchPhaseFlow.next_match_phase(match_phase, event)
+	return true
+
 
 func _on_fail_timer_timeout():
 	if hosting:
@@ -324,6 +399,8 @@ func proceed_to_next_phase(in_state):
 			wait_for_clients_ready()
 		MatchPhaseFlow.BarrierAction.DistributeObjectives:
 			ready_to_receive = false
+			if not _advance_match_phase(MatchPhaseFlow.PhaseEvent.ObjectivesDistributed):
+				return
 			local_objective_priorities = randomize_objectives()
 			randomize_codenames()
 			#print("local_objective_priorities ", local_objective_priorities)

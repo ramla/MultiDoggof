@@ -12,6 +12,12 @@ func store_event(new_event: ScoredEvent):
 	scored_events[n] = new_event
 	n += 1
 
+
+func reset_events() -> void:
+	scored_events.clear()
+	n = 0
+
+
 func transmit_events():
 	var local_id = get_parent().local_id
 	var dict_scored_events = {}
@@ -36,9 +42,4 @@ func receive_events(dict_scored_events):
 		print("stored event ", event)
 
 func get_scores(playerbase):
-	var score_sheet = ScoreSheet.new()
-	score_sheet.init(playerbase)
-	for event in scored_events:
-		score_sheet.process_event(scored_events[event])
-	score_sheet.process_scores()
-	return score_sheet
+	return ScoreSheet.from_events(playerbase, scored_events.values())

@@ -129,15 +129,7 @@ func do_moves(delta):
 
 func get_speed(delta):
 	speed_input = Input.get_axis("decelerate", "accelerate")
-	if speed_input == 0:
-		return(speed)
-	else: 
-		if speed_input > 0:
-			speed += (delta * speed_input * MAX_ACCEL)
-		else:
-			speed += (delta * speed_input * MAX_DECEL)
-
-	speed = clamp(speed, min_speed, max_speed)
+	speed = GameRules.speed_after_input(speed, speed_input, delta, min_speed, max_speed, MAX_ACCEL, MAX_DECEL)
 	return(speed)
 
 func consume_fuel_oil(delta):
@@ -388,16 +380,7 @@ func get_playername(in_entity_id):
 
 func score(source, in_id = local_id, in_team = team):
 	var scored_event = ScoredEvent.new()
-	var points
-	match source:
-		ScoredEvent.ScoreSource.AdmiralDamaged:
-			points = game_settings["scoring"]["admiral_damaged"]
-		ScoredEvent.ScoreSource.AdmiralDestroyed:
-			points = game_settings["scoring"]["admiral_destroyed"]
-		ScoredEvent.ScoreSource.ObjectiveDamaged:
-			points = game_settings["scoring"]["objective_damaged"]
-		ScoredEvent.ScoreSource.ObjectiveDestroyed:
-			points = game_settings["scoring"]["objective_destroyed"]
+	var points = GameRules.score_value_for_source(game_settings["scoring"], source)
 	scored_event.init(get_tick(), points, in_id, in_team, source)
 	event_tracker.store_event(scored_event)
 

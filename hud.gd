@@ -19,7 +19,7 @@ var init_done = false
 
 @onready var game = get_node("../../..")
 
-var ticktimer = Timer.new()
+var ticktimer: Timer
 
 @onready var recon_icon = %ReconIcon
 @onready var recon_progbar = %ReconProgressBar
@@ -30,6 +30,7 @@ var ticktimer = Timer.new()
 @onready var attack_animation_node = %AttackAnimationPlayer
 
 func _ready():
+	ticktimer = Timer.new()
 	ticktimer.connect("timeout", _on_tick)
 	ticktimer.wait_time = 0.5
 	add_child(ticktimer)

@@ -2,6 +2,81 @@ extends RefCounted
 class_name GameRules
 
 
+static func lobby_player_record(os_id, playername: String, is_ready: bool, team: int) -> Dictionary:
+	return {
+		"os_id": os_id,
+		"playername": playername,
+		"is_ready": is_ready,
+		"team": team,
+	}
+
+
+static func upsert_lobby_player(playerbase: Dictionary, peer_id: int, player: Dictionary) -> Dictionary:
+	var updated_playerbase = lobby_roster_snapshot(playerbase)
+	updated_playerbase[peer_id] = lobby_player_record(
+		player.get("os_id", ""),
+		player.get("playername", ""),
+		player.get("is_ready", false),
+		player.get("team", 0)
+	)
+	return updated_playerbase
+
+
+static func remove_lobby_player(playerbase: Dictionary, peer_id: int) -> Dictionary:
+	var updated_playerbase = lobby_roster_snapshot(playerbase)
+	updated_playerbase.erase(peer_id)
+	return updated_playerbase
+
+
+static func lobby_roster_snapshot(playerbase: Dictionary) -> Dictionary:
+	var snapshot = {}
+	for peer_id in playerbase:
+		var player = playerbase[peer_id]
+		snapshot[peer_id] = lobby_player_record(
+			player.get("os_id", ""),
+			player.get("playername", ""),
+			player.get("is_ready", false),
+			player.get("team", 0)
+		)
+	return snapshot
+
+
+static func score_value_for_source(scoring_settings: Dictionary, source: int) -> int:
+	match source:
+		ScoredEvent.ScoreSource.AdmiralDamaged:
+			return scoring_settings.get("admiral_damaged", 0)
+		ScoredEvent.ScoreSource.AdmiralDestroyed:
+			return scoring_settings.get("admiral_destroyed", 0)
+		ScoredEvent.ScoreSource.ObjectiveDamaged:
+			return scoring_settings.get("objective_damaged", 0)
+		ScoredEvent.ScoreSource.ObjectiveDestroyed:
+			return scoring_settings.get("objective_destroyed", 0)
+	return 0
+
+
+static func apply_priority_multiplier(base_score: int, is_priority: bool, priority_multiplier: int) -> int:
+	if is_priority:
+		return base_score * priority_multiplier
+	return base_score
+
+
+static func speed_after_input(current_speed: float, speed_input: float, delta: float, min_speed: float, max_speed: float, max_accel: float, max_decel: float) -> float:
+	if speed_input == 0.0:
+		return current_speed
+	var rate = max_accel if speed_input > 0.0 else max_decel
+	return clampf(current_speed + delta * speed_input * rate, min_speed, max_speed)
+
+
+static func objective_damage_result(current_health: int, damage: int) -> Dictionary:
+	var resulting_health = current_health - damage
+	var destroyed = resulting_health <= 0
+	return {
+		"health": resulting_health,
+		"destroyed": destroyed,
+		"score_source": ScoredEvent.ScoreSource.ObjectiveDestroyed if destroyed else ScoredEvent.ScoreSource.ObjectiveDamaged,
+	}
+
+
 static func count_team_assignments(playerbase: Dictionary) -> Dictionary:
 	var counts = {
 		"team1": 0,

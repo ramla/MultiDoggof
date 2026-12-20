@@ -10,6 +10,52 @@ enum ClientState { Lobby, Waiting4Spawn, Waiting4Objectives, Waiting4Round2Start
 enum BarrierAction { None, SpawnAdmirals, DistributeObjectives, StartRound }
 
 
+# This is the local match lifecycle model. ClientState below remains the
+# separate readiness/barrier protocol and its integer values must stay stable.
+enum MatchPhase { Lobby, WaitingForSpawn, WaitingForObjectives, WaitingForRoundStart, ActiveRound, PostRound }
+
+
+enum PhaseEvent { ResetToLobby, MatchLaunched, AdmiralsSpawned, ObjectivesDistributed, RoundStarted, RoundEnded, MatchEnded }
+
+
+static func can_transition_match_phase(phase: int, event: int) -> bool:
+	if event == PhaseEvent.ResetToLobby:
+		return true
+	match phase:
+		MatchPhase.Lobby:
+			return event == PhaseEvent.MatchLaunched
+		MatchPhase.WaitingForSpawn:
+			return event == PhaseEvent.AdmiralsSpawned
+		MatchPhase.WaitingForObjectives:
+			return event == PhaseEvent.ObjectivesDistributed
+		MatchPhase.WaitingForRoundStart:
+			return event == PhaseEvent.RoundStarted
+		MatchPhase.ActiveRound:
+			return event == PhaseEvent.RoundEnded
+		MatchPhase.PostRound:
+			return event == PhaseEvent.MatchEnded
+	return false
+
+
+static func next_match_phase(phase: int, event: int) -> int:
+	if not can_transition_match_phase(phase, event):
+		return phase
+	if event == PhaseEvent.ResetToLobby or event == PhaseEvent.MatchEnded:
+		return MatchPhase.Lobby
+	match event:
+		PhaseEvent.MatchLaunched:
+			return MatchPhase.WaitingForSpawn
+		PhaseEvent.AdmiralsSpawned:
+			return MatchPhase.WaitingForObjectives
+		PhaseEvent.ObjectivesDistributed:
+			return MatchPhase.WaitingForRoundStart
+		PhaseEvent.RoundStarted:
+			return MatchPhase.ActiveRound
+		PhaseEvent.RoundEnded:
+			return MatchPhase.PostRound
+	return phase
+
+
 static func action_for_barrier(state: int) -> BarrierAction:
 	match state:
 		ClientState.Waiting4Spawn:
