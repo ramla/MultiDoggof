@@ -1,44 +1,44 @@
-[gd_scene load_steps=4 format=3 uid="uid://ktlxrpr5syea"]
+[gd_scene format=3 uid="uid://ktlxrpr5syea"]
 
-[ext_resource type="Script" path="res://main.gd" id="1_v1c2x"]
+[ext_resource type="Script" uid="uid://clrr7urmgeqy1" path="res://main.gd" id="1_v1c2x"]
 [ext_resource type="PackedScene" uid="uid://dq02d7ku86vxp" path="res://game.tscn" id="2_c63ru"]
 [ext_resource type="PackedScene" uid="uid://cvhxmoylkgjed" path="res://score_table.tscn" id="3_s0me2"]
 
-[node name="Main" type="Node"]
+[node name="Main" type="Node" unique_id=616749778]
 script = ExtResource("1_v1c2x")
 
-[node name="Game" parent="." instance=ExtResource("2_c63ru")]
+[node name="Game" parent="." unique_id=902722090 instance=ExtResource("2_c63ru")]
 visible = false
 
-[node name="Menu" type="MarginContainer" parent="."]
+[node name="Menu" type="MarginContainer" parent="." unique_id=629301717]
 offset_left = 29.0
 offset_top = 29.0
 offset_right = 1121.0
 offset_bottom = 629.0
 
-[node name="GridContainer" type="GridContainer" parent="Menu"]
+[node name="GridContainer" type="GridContainer" parent="Menu" unique_id=1653775251]
 layout_mode = 2
 columns = 2
 
-[node name="GridContainer2" type="GridContainer" parent="Menu/GridContainer"]
+[node name="GridContainer2" type="GridContainer" parent="Menu/GridContainer" unique_id=460075777]
 layout_mode = 2
 columns = 3
 
-[node name="GridContainer" type="GridContainer" parent="Menu/GridContainer/GridContainer2"]
+[node name="GridContainer" type="GridContainer" parent="Menu/GridContainer/GridContainer2" unique_id=708185517]
 layout_mode = 2
 columns = 3
 
-[node name="JoinButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="JoinButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=683438185]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 text = "Join"
 
-[node name="HostButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="HostButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=519343411]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 text = "Host"
 
-[node name="NameTextBox" type="LineEdit" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="NameTextBox" type="LineEdit" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=751019837]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
@@ -46,7 +46,7 @@ placeholder_text = "I am called..."
 max_length = 16
 caret_blink = true
 
-[node name="AddressTextBox" type="LineEdit" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="AddressTextBox" type="LineEdit" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=11386961]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 0)
 layout_mode = 2
@@ -54,107 +54,107 @@ text = "127.0.0.1"
 placeholder_text = "I wish to join IP..."
 max_length = 15
 
-[node name="ReadyButton" type="CheckButton" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="ReadyButton" type="CheckButton" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=576791067]
 unique_name_in_owner = true
 layout_mode = 2
 button_pressed = true
 text = "Hesitate"
 
-[node name="UPnPButton" type="CheckButton" parent="Menu/GridContainer/GridContainer2/GridContainer"]
+[node name="UPnPButton" type="CheckButton" parent="Menu/GridContainer/GridContainer2/GridContainer" unique_id=1432319621]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Not needed for LAN play. Causes delay if unavailable."
 text = "UPnP"
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Menu/GridContainer/GridContainer2"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Menu/GridContainer/GridContainer2" unique_id=1610007131]
 layout_mode = 2
 
-[node name="GridContainer2" type="GridContainer" parent="Menu/GridContainer/GridContainer2/VBoxContainer"]
+[node name="GridContainer2" type="GridContainer" parent="Menu/GridContainer/GridContainer2/VBoxContainer" unique_id=971003907]
 custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 columns = 6
 
-[node name="MenuButton" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="MenuButton" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=192123322]
 layout_mode = 2
 text = "Team:"
 
-[node name="ProgressButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="ProgressButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=1538143042]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Progress"
 
-[node name="PlayerCount1" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="PlayerCount1" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=1246603001]
 unique_name_in_owner = true
 layout_mode = 2
 text = "0"
 
-[node name="MenuButton2" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="MenuButton2" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=1774059480]
 layout_mode = 2
 
-[node name="FurtherButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="FurtherButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=1092849403]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Further"
 
-[node name="PlayerCount2" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2"]
+[node name="PlayerCount2" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer/GridContainer2" unique_id=2143022909]
 unique_name_in_owner = true
 layout_mode = 2
 text = "0"
 
-[node name="ScoreButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer"]
+[node name="ScoreButton" type="MenuButton" parent="Menu/GridContainer/GridContainer2/VBoxContainer" unique_id=302738198]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 text = "Show Score"
 alignment = 0
 
-[node name="MotivationalLabel" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer"]
+[node name="MotivationalLabel" type="Label" parent="Menu/GridContainer/GridContainer2/VBoxContainer" unique_id=797552274]
 unique_name_in_owner = true
 layout_mode = 2
 horizontal_alignment = 1
 
-[node name="PlayerListTitleBox" type="GridContainer" parent="Menu/GridContainer"]
+[node name="PlayerListTitleBox" type="GridContainer" parent="Menu/GridContainer" unique_id=692382992]
 layout_mode = 2
 columns = 7
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Menu/GridContainer/PlayerListTitleBox"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Menu/GridContainer/PlayerListTitleBox" unique_id=1033698555]
 layout_mode = 2
 
-[node name="Label" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer"]
+[node name="Label" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer" unique_id=1971449901]
 layout_mode = 2
 
-[node name="Label2" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer"]
+[node name="Label2" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer" unique_id=403437597]
 layout_mode = 2
 
-[node name="HBoxContainer" type="HBoxContainer" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer"]
+[node name="HBoxContainer" type="HBoxContainer" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer" unique_id=802908314]
 layout_mode = 2
 
-[node name="AdmiralLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer"]
+[node name="AdmiralLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer" unique_id=674474252]
 custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 text = "Admiral"
 
-[node name="TeamLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer"]
+[node name="TeamLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer" unique_id=37032576]
 custom_minimum_size = Vector2(80, 0)
 layout_mode = 2
 text = "Team"
 
-[node name="HesitatingLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer"]
+[node name="HesitatingLabel" type="Label" parent="Menu/GridContainer/PlayerListTitleBox/VBoxContainer/HBoxContainer" unique_id=769076501]
 layout_mode = 2
 text = "Hesitating
 "
 
-[node name="Infobox" type="RichTextLabel" parent="Menu/GridContainer"]
+[node name="Infobox" type="RichTextLabel" parent="Menu/GridContainer" unique_id=2078838332]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(400, 530)
 layout_mode = 2
 
-[node name="PlayerList" type="GridContainer" parent="Menu/GridContainer"]
+[node name="PlayerList" type="GridContainer" parent="Menu/GridContainer" unique_id=996061165]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="ScoreTable" parent="." instance=ExtResource("3_s0me2")]
+[node name="ScoreTable" parent="." unique_id=1266234188 instance=ExtResource("3_s0me2")]
 visible = false
 anchors_preset = 0
 anchor_right = 0.0

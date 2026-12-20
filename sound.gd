@@ -8,34 +8,45 @@ func make_connections():
 	get_parent().attack_mission.connect("no_aviation_fuel", play_no_gasoline)
 
 func play_bombhit():
-	$BombHit.play()
+	return
+	# $BombHit.play()
 
 func play_takeoff():
-	$Takeoff.play()
+	return
+	# $Takeoff.play()
 
 func play_attack_not_found():
-	$AttackNotFound.play()
+	return
+	# $AttackNotFound.play()
 
 func play_recon_not_found():
-	$ReconNotFound.play()
+	return
+	# $ReconNotFound.play()
 
 func play_no_munitions():
-	$NoMunitions.play()
+	return
+	# $NoMunitions.play()
 
 func play_no_fuel():
-	$NoFuel.play()
+	return
+	# $NoFuel.play()
 
 func play_no_gasoline():
-	$NoGasoline.play()
+	return
+	# $NoGasoline.play()
 
 func play_got_em():
-	$GotEm.play()
+	return
+	# $GotEm.play()
 
 func play_enemy_spotted():
-	$EnemySpotted.play()
+	return
+	# $EnemySpotted.play()
 
 func play_friendly_spotted():
-	$FriendlySpotted.play()
+	return
+	# $FriendlySpotted.play()
 
 func play_friendly_objective_struck():
-	$FriendlyObjectiveStruck.play()
+	return
+	# $FriendlyObjectiveStruck.play()

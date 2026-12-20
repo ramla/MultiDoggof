@@ -42,7 +42,7 @@ func init(in_objective_id, in_codename, in_position, in_hitpoints, in_team, in_v
 	local_team = in_local_team
 	value = in_value
 	codename = str(in_codename)
-	codename = codename.trim_prefix("[\"").trim_suffix("\"]")
+	codename = codename.trim_prefix('[\"').trim_suffix("\"]")
 	
 	priority_t1 = in_priority_t1
 	priority_t2 = in_priority_t2
@@ -72,7 +72,7 @@ func set_icon():
 		attack_icon.visible = false
 		defend_icon.visible = true
 		#if priority_local:
-		#	defend_icon.scale = 1.5 * defend_icon.scale
+		#defend_icon.scale = 1.5 * defend_icon.scale
 	else:
 		attack_icon.visible = true
 		defend_icon.visible = false
