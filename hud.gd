@@ -14,16 +14,12 @@ var munitions = 0
 var fuel_oil = 0
 var aviation_fuel = 0
 var fuel_oil_consumption = 0
-var prepost_round_time_min: int = Overseer.game_settings["pre_round_length"] / 60
-var prepost_round_time_sec: int = Overseer.game_settings["pre_round_length"] - (round_time_min * 60)
-var round_time_min: int = Overseer.game_settings["round_length"] / 60
-var round_time_sec: int = Overseer.game_settings["round_length"] - (round_time_min * 60)
 var local_id
 var init_done = false
 
+@onready var game = get_node("../../..")
+
 var ticktimer = Timer.new()
-var round_timer = Timer.new()
-var prepost_timer = Timer.new()
 
 @onready var recon_icon = %ReconIcon
 @onready var recon_progbar = %ReconProgressBar
@@ -39,17 +35,6 @@ func _ready():
 	add_child(ticktimer)
 	ticktimer.start()
 	
-	prepost_timer.connect("timeout", _on_prepost_round_timeout)
-	prepost_timer.wait_time = Overseer.game_settings["pre_round_length"]
-	prepost_timer.one_shot = true
-	prepost_timer.autostart = true
-	add_child(prepost_timer)
-	
-	round_timer.connect("timeout", _on_round_timeout)
-	round_timer.wait_time = Overseer.game_settings["round_length"]
-	round_timer.one_shot = true
-	add_child(round_timer)
-
 func init(in_health, in_munitions, in_fuel_oil, in_aviation_fuel, in_local_id):
 	attack_mission = self.get_owner().attack_mission
 	attack_mission.connect("attack_mission_takeoff", _on_attack_mission_cooldown_triggered)
@@ -80,7 +65,7 @@ func init(in_health, in_munitions, in_fuel_oil, in_aviation_fuel, in_local_id):
 	else:
 		%AviationFuelAmount["text"] = str(0)
 	%FuelOilConsumptionAmount["text"] = str(fuel_oil_consumption)
-	%RoundTime["text"] = str(round_time_min) + ":" + str(round_time_sec)
+	%RoundTime["text"] = GameRules.format_countdown(Overseer.game_settings["round_length"])
 	init_done = true
 	show()
 
@@ -89,44 +74,35 @@ func _process(_delta):
 
 func update_timers():
 	if !get_owner().on_round_timer:
-		prepost_round_time_min = prepost_timer.time_left / 60
-		prepost_round_time_sec = prepost_timer.time_left - prepost_round_time_min * 60
-		if prepost_round_time_sec < 10:
-			%PrePostTime["text"] = str(prepost_round_time_min) + ":0" + str(prepost_round_time_sec)
-		else:
-			%PrePostTime["text"] = str(prepost_round_time_min) + ":" + str(prepost_round_time_sec)
+		var is_post_round = game.running
+		var prepost_time_left = GameRules.prepost_timer_remaining(
+			is_post_round,
+			game.pre_round_timer.time_left,
+			game.post_round_timer.time_left
+		)
+		%PrePostTime["text"] = GameRules.format_countdown(prepost_time_left)
 	else:
-		round_time_min = round_timer.time_left / 60
-		round_time_sec = round_timer.time_left - round_time_min * 60
-		if round_time_sec < 10:
-			%RoundTime["text"] = str(round_time_min) + ":0" + str(round_time_sec)
-		else:
-			%RoundTime["text"] = str(round_time_min) + ":" + str(round_time_sec)
+		%RoundTime["text"] = GameRules.format_countdown(GameRules.round_timer_remaining(
+			game.running,
+			game.round_timer.wait_time,
+			game.round_timer.time_left
+		))
 	if init_done:
 		if !recon_mission_timer.is_stopped():
 			recon_progbar.value = recon_mission_timer.time_left
 		if !attack_mission_timer.is_stopped():
 			attack_progbar.value = attack_mission_timer.time_left
 
-func _on_prepost_round_timeout():
-	%PrePostTime["visible"] = false
-	%PrePostLabel["visible"] = false
-	
 func start_round():
-	round_timer.start()
 	%PrePostTime["visible"] = false
 	%PrePostLabel["visible"] = false
-	prepost_timer.wait_time = Overseer.game_settings["post_round_length"]
-
-func _on_round_timeout():
-	%PrePostTime["visible"] = true
-	%PrePostLabel["visible"] = true
-
+	%PrePostLabel["text"] = "Pre-round:"
+	%RoundTime["text"] = GameRules.format_countdown(game.round_timer.time_left)
 func start_post_round():
 	%PrePostTime["visible"] = true
 	%PrePostLabel["visible"] = true
+	%PrePostLabel["text"] = "Post-round:"
 	init_done = false
-	prepost_timer.start()
 
 func _on_cprint(in_text):
 	%HudTextBox["text"] += "[right]" + in_text + "[/right]"

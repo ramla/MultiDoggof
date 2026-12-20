@@ -1,6 +1,6 @@
-[gd_scene load_steps=9 format=3 uid="uid://c3ym1pshojv58"]
+[gd_scene format=3 uid="uid://c3ym1pshojv58"]
 
-[ext_resource type="Script" path="res://admiral.gd" id="1_p1akf"]
+[ext_resource type="Script" uid="uid://cs3obgs8qd74o" path="res://admiral.gd" id="1_p1akf"]
 [ext_resource type="Texture2D" uid="uid://bo6r0w1yv88wu" path="res://Assets/HEROS8bit_Dog Idle D.png" id="2_ip6h3"]
 [ext_resource type="PackedScene" uid="uid://brpv0wwkkq08a" path="res://view_distance.tscn" id="3_pav7m"]
 [ext_resource type="PackedScene" uid="uid://dujquj8r863hi" path="res://recon_mission.tscn" id="4_tq24g"]
@@ -36,29 +36,29 @@ properties/7/path = NodePath("ReconMission:disable_mode")
 properties/7/spawn = true
 properties/7/replication_mode = 2
 
-[node name="Admiral" type="CharacterBody2D" groups=["Player"]]
+[node name="Admiral" type="CharacterBody2D" unique_id=1564512077 groups=["Player"]]
 texture_filter = 1
 collision_layer = 0
 script = ExtResource("1_p1akf")
 
-[node name="Sprite2D" type="Sprite2D" parent="."]
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=1688866282]
 texture_filter = 1
 texture = ExtResource("2_ip6h3")
 region_enabled = true
 region_rect = Rect2(0, 0, 16, 16)
 
-[node name="PhysicalBody" type="CollisionShape2D" parent="."]
+[node name="PhysicalBody" type="CollisionShape2D" parent="." unique_id=1814510579]
 shape = SubResource("CircleShape2D_q7fj7")
 
-[node name="ViewDistance" parent="." instance=ExtResource("3_pav7m")]
+[node name="ViewDistance" parent="." unique_id=1439810137 instance=ExtResource("3_pav7m")]
 
-[node name="AttackMission" parent="." instance=ExtResource("5_rdfb7")]
+[node name="AttackMission" parent="." unique_id=470433735 instance=ExtResource("5_rdfb7")]
 
-[node name="ReconMission" parent="." instance=ExtResource("4_tq24g")]
+[node name="ReconMission" parent="." unique_id=83599422 instance=ExtResource("4_tq24g")]
 
-[node name="HUD" parent="." instance=ExtResource("6_367wo")]
+[node name="HUD" parent="." unique_id=583304942 instance=ExtResource("6_367wo")]
 unique_name_in_owner = true
 visible = false
 
-[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="."]
+[node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=1920741690]
 replication_config = SubResource("SceneReplicationConfig_aiu2a")

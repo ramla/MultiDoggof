@@ -2,13 +2,13 @@ extends Node
 
 var debug = {
 	"quick_launch" = false, #to quickly launch a game from two instances. second round is also immediately launched as players are readied automatically
-	"pace_up" = false, #doubles some speeds, not very useful maybe DELETE
+	"pace_up" = true, #doubles some speeds, not very useful maybe DELETE
 	}
 
 var game_settings = {
 	"launch_timer" = 1.7, 
 	"pre_round_length" = 3, #5? 10?
-	"round_length" = 180, #180
+	"round_length" = 10, #180
 	"post_round_length" = 3, #5? 15?
 	"game_mode" = 0,
 	"port" = 4868, #Total amount of warships and auxiliary military ships lost during WW2 
@@ -33,8 +33,10 @@ var game_settings = {
 		"priority_multiplier" = 4
 	},
 	"admiral" = {
-		"spawn_east" = Vector2(1100,550),
-		"spawn_west" = Vector2(100,100),
+		#"spawn_east" = Vector2(1100,550),
+		#"spawn_west" = Vector2(100,100),
+		"spawn_east" = Vector2(470,270),
+		"spawn_west" = Vector2(530,330),
 		"min_speed" = 10,
 		"max_speed" = 25,
 		"game_speed_multiplier" = 1,

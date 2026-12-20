@@ -103,6 +103,8 @@ func _on_connection_failed():
 	infobox.text += infobox.text + "\nConnection failed"
 
 func _on_connected_to_server():
+	# The ENet peer ID is authoritative only after the connection completes.
+	local_id = multiplayer.get_unique_id()
 	if Overseer.debug["quick_launch"]:
 		#commenting all team autoselect code
 		#local_team = get_team_least_players()
@@ -158,6 +160,15 @@ func launch(new_playerbase):
 	$Menu.hide()
 	$Game.show()
 
+@rpc("authority", "reliable")
+func begin_match(new_playerbase):
+	orientation_timer.stop()
+	$ScoreTable.hide()
+	%ScoreButton.hide()
+	launch(new_playerbase)
+	launched = true
+	ticktimer.stop()
+
 func _on_game_over():
 	$ScoreTable.show()
 	$ScoreTable.draw_scores()
@@ -170,6 +181,14 @@ func _on_game_over():
 @rpc("any_peer", "reliable")
 #commenting all team autoselect code
 func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = false, in_team: int = 0): #get_team_least_players()):
+	var sender_id = multiplayer.get_remote_sender_id()
+	if sender_id != 0:
+		if hosting and not GameRules.lobby_update_matches_sender(sender_id, in_multi_id):
+			push_warning("Rejected lobby update: peer %s claimed player %s" % [sender_id, in_multi_id])
+			return
+		if not hosting and sender_id != 1:
+			return
+
 	var playername
 	if Overseer.debug["quick_launch"]:
 		in_is_ready = true
@@ -188,6 +207,7 @@ func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = f
 			var player = playerbase[id]
 			announce_player.rpc(id, player["os_id"], player["playername"], player["is_ready"], player["team"])
 			#print("announced multi_id: ", in_multi_id, " == ", pl_id, " ", player["playername"], " ", player["os_id"], " ", player["is_ready"], " ", player["team"])
+		_refresh_launch_countdown()
 
 #commenting all team autoselect code
 func update_player(in_multi_id, in_os_id, in_playername, in_is_ready = false, in_team = 0): #get_team_least_players()):
@@ -233,52 +253,63 @@ func _on_upnp_button_toggled(toggle_position):
 	upnp = toggle_position
 
 func _on_ready_button_toggled(toggle_position):
-	local_ready = !toggle_position
-	if hosting:
-		announce_player(local_id, local_osid, namebox.text, local_ready, local_team)
-	else:
-		announce_player.rpc_id(1, local_id, local_osid, namebox.text, local_ready, local_team)
+	local_ready = GameRules.readiness_from_hesitation(toggle_position)
+	_submit_local_lobby_update()
 	settingsmanager.set_setting("user", "name", namebox.text)
+
+func _submit_local_lobby_update():
+	var playername = namebox.text
+	if playername == "" and local_playername != null:
+		playername = local_playername
+	update_player(local_id, local_osid, playername, local_ready, local_team)
+	if hosting:
+		announce_player(local_id, local_osid, playername, local_ready, local_team)
+	else:
+		announce_player.rpc_id(1, local_id, local_osid, playername, local_ready, local_team)
 
 func _on_score_button_pressed():
 	$ScoreTable.show()
 
 func _on_team_select_progress():
 	if local_team == 1:
-		%ReadyButton.set_pressed(true)
+		_set_local_hesitating(true)
 	local_team = -1
 	local_playername = namebox.text
-	if hosting:
-		announce_player(local_id, local_osid, namebox.text, local_ready, local_team)
-		#print(local_id, " announced player ", local_id, " ", namebox.text, " ", local_team, "progressbutton")
-	else:
-		announce_player.rpc_id(1, local_id, local_osid, namebox.text, local_ready, local_team)
-		#print("host announced player ", local_id, " ", namebox.text, " ", local_team, "progressbutton")
+	_submit_local_lobby_update()
 		
 func _on_team_select_further():
 	if local_team == -1:
-		%ReadyButton.set_pressed(true)
+		_set_local_hesitating(true)
 	local_team = 1
 	local_playername = namebox.text
-	if hosting:
-		announce_player(local_id, local_osid, namebox.text, local_ready, local_team)
-		#print(local_id, " announced player ", local_id, " ", namebox.text, " ", local_team, "furtherbutton")
-	else:
-		announce_player.rpc_id(1, local_id, local_osid, namebox.text, local_ready, local_team)
-		#print("host announced player ", local_id, " ", namebox.text, " ", local_team, "furtherbutton")
+	_submit_local_lobby_update()
+
+func _set_local_hesitating(is_hesitating: bool):
+	local_ready = GameRules.readiness_from_hesitation(is_hesitating)
+	%ReadyButton.set_pressed_no_signal(is_hesitating)
 
 func _on_start_timer_timeout():
-	launch(playerbase)
-	launched = true
-	ticktimer.stop()
-
-func _on_tick():
+	if not hosting:
+		return
+	# Revalidate the authoritative lobby snapshot after the countdown. A client
+	# readiness/team change may have arrived near the timeout boundary.
 	are_we_there_yet()
 	team_count()
-	if !launched && all_ready && all_in_team && team1_count >= 1 && team2_count >= 1 && start_timer.is_stopped():
-		start_timer.start()
-	elif !start_timer.is_stopped() && all_ready:
+	if not GameRules.lobby_can_launch(hosting, launched, playerbase):
 		return
+	begin_match(playerbase)
+	begin_match.rpc(playerbase)
+
+func _on_tick():
+	_refresh_launch_countdown()
+
+func _refresh_launch_countdown():
+	are_we_there_yet()
+	team_count()
+	var launch_conditions_met = GameRules.lobby_can_launch(hosting, launched, playerbase)
+	if launch_conditions_met:
+		if start_timer.is_stopped():
+			start_timer.start()
 	else:
 		start_timer.stop()
 
@@ -306,5 +337,5 @@ func request_announce_player():
 func _on_orientation_timer_timeout():
 	#print("ticktimer starting")
 	ticktimer.start()
-	if hosting:
+	if hosting and not launched:
 		$Game.ready_to_receive = false

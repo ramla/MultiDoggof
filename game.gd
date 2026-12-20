@@ -1,5 +1,9 @@
 extends Node2D
 
+const MatchPhaseFlow = preload("res://match_phase_flow.gd")
+const MatchLifecycle = preload("res://match_lifecycle.gd")
+const ClientState = MatchPhaseFlow.ClientState
+
 signal game_over
 signal basic_init_ready
 
@@ -31,7 +35,6 @@ var status_successfully_sent = false
 @export var tick: int = 0
 
 
-enum ClientState { Lobby, Waiting4Spawn, Waiting4Objectives, Waiting4Round2Start }
 var local_state = ClientState.Lobby
 var expected_state = ClientState.Lobby
 
@@ -114,9 +117,7 @@ func distribute_codenames(in_codename_set):
 
 func load_objectives():
 	var i = 0
-	for n in $Level.get_children():
-		$Level.remove_child(n)
-	objectives = {}
+	MatchLifecycle.clear_spawned_entities($Level, objectives)
 	for spawnpoint in game_settings["objective"]["spawns"]:
 		var objective_priority_t1 = local_objective_priorities[i]
 		var objective_priority_t2 = local_objective_priorities[i+6]
@@ -139,8 +140,14 @@ func reset(new_admirals,new_local_team):
 	self.local_id = get_tree().get_multiplayer().get_unique_id()
 	self.hosting = get_tree().get_multiplayer().is_server()
 	
-	for n in $Admirals.get_children():
-		$Admirals.remove_child(n)
+	MatchLifecycle.clear_spawned_entities($Admirals, admirals)
+	running = false
+	clients_ready = false
+	pre_round_timer.stop()
+	round_timer.stop()
+	post_round_timer.stop()
+	fail_timer.stop()
+	client_state_check_timer.stop()
 	
 	playerbase = new_admirals
 	game_settings = Overseer.game_settings
@@ -170,11 +177,14 @@ func reset(new_admirals,new_local_team):
 	start_round_timer_chain()
 
 @rpc("reliable", "call_local")
-func spawn():
+func spawn(in_playerbase):
+	playerbase = in_playerbase
 	for id in playerbase:
 		var admiral = playerbase[id]
 		var admiral_instance = admiral_scene.instantiate()
+		admiral_instance.name = MatchLifecycle.admiral_node_name(id)
 		admiral_instance.init(id, admiral["playername"], admiral["team"], local_team, local_id)
+		admiral_instance.get_node("MultiplayerSynchronizer").set_multiplayer_authority(id)
 		$Admirals.add_child(admiral_instance)
 		admirals[id] = admiral_instance
 	print(local_id, " spawned admirals")
@@ -242,10 +252,13 @@ func start_post_round_timer():
 
 func _on_post_round_timer_timeout():
 	running = false
-	var hud = admirals[local_id].get_node("HUD")
-	hud.visible = false
+	var local_admiral = admirals.get(local_id)
+	if is_instance_valid(local_admiral):
+		local_admiral.get_node("HUD").visible = false
 	local_state = ClientState.Lobby
-	update_client_state.rpc_id(1, local_id, local_state)
+	# The host is already local to the authority and must not RPC to itself.
+	if not hosting:
+		update_client_state.rpc_id(1, local_id, local_state)
 
 	game_over.emit()
 
@@ -256,7 +269,11 @@ func _on_fail_timer_timeout():
 			print("FAIL TIMER TIMEOUT w/ clients_ready == true, starting round")
 		else:
 			print("LAUNCH FAILED")
-			admirals[local_id].cprint("GAME LAUNCH FAILED")
+			var local_admiral = admirals.get(local_id)
+			if is_instance_valid(local_admiral):
+				local_admiral.cprint("GAME LAUNCH FAILED")
+			else:
+				push_error("GAME LAUNCH FAILED: local admiral is not spawned")
 	else:
 		if !status_successfully_sent:
 			update_client_state.rpc_id(1, local_id, local_state)
@@ -295,17 +312,17 @@ func update_client_state(in_client_id, in_client_state: ClientState):
 
 func proceed_to_next_phase(in_state):
 	print("HOST proceeding to next phase, all states matched expected_state ", expected_state)
-	match in_state:
-		ClientState.Lobby:
+	match MatchPhaseFlow.action_for_barrier(in_state):
+		MatchPhaseFlow.BarrierAction.None:
 			pass
-		ClientState.Waiting4Spawn:
+		MatchPhaseFlow.BarrierAction.SpawnAdmirals:
 			ready_to_receive = false
-			spawn.rpc()
-			expected_state = ClientState.Waiting4Objectives
+			spawn.rpc(playerbase)
+			expected_state = MatchPhaseFlow.next_expected_state(in_state)
 			print("HOST WAITING for clients to ready for objectives, expected state == ", expected_state)
 			init_client_state_checklist(admirals)
 			wait_for_clients_ready()
-		ClientState.Waiting4Objectives:
+		MatchPhaseFlow.BarrierAction.DistributeObjectives:
 			ready_to_receive = false
 			local_objective_priorities = randomize_objectives()
 			randomize_codenames()
@@ -317,11 +334,11 @@ func proceed_to_next_phase(in_state):
 					distribute_codenames.rpc_id(id, codename_set_t2)
 			distribute_objectives.rpc(local_objective_priorities)
 			load_objectives()
-			expected_state = ClientState.Waiting4Round2Start
+			expected_state = MatchPhaseFlow.next_expected_state(in_state)
 			print("HOST WAITING for clients to ready for round 2 start, expected state == ", expected_state)
 			init_client_state_checklist(admirals)
 			wait_for_clients_ready()
-		ClientState.Waiting4Round2Start:
+		MatchPhaseFlow.BarrierAction.StartRound:
 			#ready_to_receive = false
 			init_client_state_checklist(admirals)
 			print("HOST LAUNCHING ?")
