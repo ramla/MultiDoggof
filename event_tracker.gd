@@ -19,26 +19,38 @@ func reset_events() -> void:
 
 
 func transmit_events():
-	var local_id = get_parent().local_id
+	if not get_parent().hosting:
+		return
 	var dict_scored_events = {}
 	for i in scored_events:
 		var event = scored_events[i]
-		if event.player_id == local_id:
-			dict_scored_events[i] = { 	"tick" = event.tick, 
-										"score" = event.score, 
-										"player_id" = event.player_id, 
-										"team" = event.team, 
-										"source" = event.source }
-	receive_events.rpc(dict_scored_events)
+		dict_scored_events[i] = {
+			"tick": event.tick,
+			"score": event.score,
+			"player_id": event.player_id,
+			"team": event.team,
+			"source": event.source,
+		}
+	receive_events.rpc(get_parent().match_session_id, dict_scored_events)
 	print("sent ", dict_scored_events)
 
-@rpc("any_peer", "reliable")
-func receive_events(dict_scored_events):
+@rpc("authority", "reliable")
+func receive_events(session_id: int, dict_scored_events: Dictionary) -> void:
+	if get_parent().hosting or session_id != get_parent().match_session_id:
+		return
+	# This is a host-produced snapshot, not a client event submission. Replacing
+	# the replica makes repeated reliable deliveries idempotent.
+	reset_events()
 	for i in dict_scored_events:
 		var dict_event = dict_scored_events[i]
+		if typeof(i) != TYPE_INT or typeof(dict_event) != TYPE_DICTIONARY or dict_event.size() != 5 or not dict_event.has_all(["tick", "score", "player_id", "team", "source"]):
+			continue
+		if typeof(dict_event["tick"]) != TYPE_INT or typeof(dict_event["score"]) != TYPE_INT or typeof(dict_event["player_id"]) != TYPE_INT or typeof(dict_event["team"]) != TYPE_INT or typeof(dict_event["source"]) != TYPE_INT:
+			continue
 		var event = ScoredEvent.new()
 		event.init(dict_event["tick"], dict_event["score"], dict_event["player_id"], dict_event["team"], dict_event["source"])
-		store_event(event)
+		scored_events[i] = event
+		n = maxi(n, i + 1)
 		print("stored event ", event)
 
 func get_scores(playerbase):

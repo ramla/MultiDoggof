@@ -31,6 +31,11 @@ var all_in_team = false
 var team1_count = 0
 var team2_count = 0
 var countdown: int
+var match_session_counter: int = 0
+var awaiting_lobby_reannounce: bool = false
+var lobby_reannounce_expected: Array = []
+var lobby_reannounce_seen: Dictionary = {}
+var postgame_launch_locked: bool = false
 
 @onready var addressbox = %AddressTextBox
 @onready var infobox = %Infobox
@@ -121,6 +126,11 @@ func _on_server_disconnected():
 func _on_player_disconnected(id):
 	infobox.text += "Player id " + str(id) + "disconnected from server"
 	playerbase = GameRules.remove_lobby_player(playerbase, id)
+	if hosting and awaiting_lobby_reannounce:
+		lobby_reannounce_expected.erase(id)
+		lobby_reannounce_seen.erase(id)
+		if GameRules.lobby_reannounce_complete(lobby_reannounce_expected, lobby_reannounce_seen):
+			awaiting_lobby_reannounce = false
 	if lobby_players.has(id):
 		lobby_players[id].queue_free()
 		lobby_players.erase(id)
@@ -164,18 +174,18 @@ func _on_join_buttonpress():
 	local_id = multiplayer.get_unique_id()
 	settingsmanager.set_setting("user", "last_server", addressbox.text)
 
-func launch(new_playerbase):
-	$Game.begin_match(new_playerbase, local_team)
+func launch(new_playerbase, session_id):
+	$Game.begin_match(new_playerbase, local_team, session_id)
 	$ScoreTable.update_players(new_playerbase)
 	$Menu.hide()
 	$Game.show()
 
 @rpc("authority", "reliable")
-func begin_match(new_playerbase):
+func begin_match(new_playerbase, session_id: int):
 	orientation_timer.stop()
 	$ScoreTable.hide()
 	%ScoreButton.hide()
-	launch(new_playerbase)
+	launch(new_playerbase, session_id)
 	launched = true
 	ticktimer.stop()
 
@@ -190,7 +200,7 @@ func _on_game_over():
 
 @rpc("any_peer", "reliable")
 #commenting all team autoselect code
-func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = false, in_team: int = 0): #get_team_least_players()):
+func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = false, in_team: int = 0, is_user_update: bool = true): #get_team_least_players()):
 	var sender_id = multiplayer.get_remote_sender_id()
 	if sender_id != 0:
 		if hosting and not GameRules.lobby_update_matches_sender(sender_id, in_multi_id):
@@ -198,10 +208,12 @@ func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = f
 			return
 		if not hosting and sender_id != 1:
 			return
-
 	var playername
-	if Overseer.debug["quick_launch"]:
-		in_is_ready = true
+	var is_postgame_reannounce = hosting and awaiting_lobby_reannounce and lobby_reannounce_expected.has(in_multi_id) and not is_user_update
+	# Returning peers must be recorded as hesitating even if their old ready
+	# value arrives before their lobby controls have refreshed. Debug quick-launch
+	# must not override this postgame reset.
+	in_is_ready = GameRules.lobby_announcement_readiness(in_is_ready, Overseer.debug["quick_launch"], is_postgame_reannounce)
 	if in_playername == "":
 		if in_multi_id != 1: playername = "Landcuck " + str(in_multi_id)
 		else: playername = "Hostcuck"
@@ -213,9 +225,16 @@ func announce_player(in_multi_id, in_os_id, in_playername, in_is_ready: bool = f
 	#print(local_id, " updated player ", in_multi_id, " ", playername.left(16), " ", in_team)
 	
 	if hosting:
+		if is_user_update and (sender_id == 0 or sender_id == in_multi_id):
+			postgame_launch_locked = false
+		if awaiting_lobby_reannounce and lobby_reannounce_expected.has(in_multi_id):
+			lobby_reannounce_seen[in_multi_id] = true
+			if GameRules.lobby_reannounce_complete(lobby_reannounce_expected, lobby_reannounce_seen):
+				awaiting_lobby_reannounce = false
+				print("Lobby roster rebuilt after match; launch remains gated on fresh readiness")
 		for id in playerbase:
 			var player = playerbase[id]
-			announce_player.rpc(id, player["os_id"], player["playername"], player["is_ready"], player["team"])
+			announce_player.rpc(id, player["os_id"], player["playername"], player["is_ready"], player["team"], false)
 			#print("announced multi_id: ", in_multi_id, " == ", pl_id, " ", player["playername"], " ", player["os_id"], " ", player["is_ready"], " ", player["team"])
 		_refresh_launch_countdown()
 
@@ -300,11 +319,13 @@ func _on_start_timer_timeout():
 	# readiness/team change may have arrived near the timeout boundary.
 	are_we_there_yet()
 	team_count()
-	if not GameRules.lobby_can_launch(hosting, launched, playerbase):
+	if not GameRules.lobby_can_launch(hosting, launched, playerbase, not awaiting_lobby_reannounce and not postgame_launch_locked):
 		return
 	var roster_snapshot = GameRules.lobby_roster_snapshot(playerbase)
-	begin_match(roster_snapshot)
-	begin_match.rpc(roster_snapshot)
+	match_session_counter = maxi(match_session_counter + 1, int(Time.get_ticks_usec() & 0x7fffffff))
+	var session_id = match_session_counter
+	begin_match(roster_snapshot, session_id)
+	begin_match.rpc(roster_snapshot, session_id)
 
 func _on_tick():
 	_refresh_launch_countdown()
@@ -312,7 +333,7 @@ func _on_tick():
 func _refresh_launch_countdown():
 	are_we_there_yet()
 	team_count()
-	var launch_conditions_met = GameRules.lobby_can_launch(hosting, launched, playerbase)
+	var launch_conditions_met = GameRules.lobby_can_launch(hosting, launched, playerbase, not awaiting_lobby_reannounce and not postgame_launch_locked)
 	if launch_conditions_met:
 		if start_timer.is_stopped():
 			start_timer.start()
@@ -321,24 +342,35 @@ func _refresh_launch_countdown():
 
 @rpc("call_local", "reliable")
 func unready():
-	%ReadyButton.set_pressed(true)
+	# Do not depend on CheckButton.set_pressed() emitting `toggled`: readiness
+	# must be reset explicitly on every peer before any reannouncement is sent.
+	%ReadyButton.set_pressed_no_signal(true)
 	local_ready = false
 	all_ready = false
 	all_in_team = false
 	launched = false
-	last_round_playerbase = playerbase
+	postgame_launch_locked = true
+	start_timer.stop()
+	last_round_playerbase = GameRules.lobby_roster_snapshot(playerbase)
+	if hosting:
+		lobby_reannounce_expected = playerbase.keys()
+		lobby_reannounce_seen.clear()
+		lobby_reannounce_seen[local_id] = true
+		awaiting_lobby_reannounce = not GameRules.lobby_reannounce_complete(lobby_reannounce_expected, lobby_reannounce_seen)
 	playerbase.clear()
 	lobby_players.clear()
 	for lobbyist in %PlayerList.get_children():
 		%PlayerList.remove_child(lobbyist)
 	update_player(local_id, local_osid, local_playername, local_ready, local_team)
 	if hosting:
+		if awaiting_lobby_reannounce and GameRules.lobby_reannounce_complete(lobby_reannounce_expected, lobby_reannounce_seen):
+			awaiting_lobby_reannounce = false
 		request_announce_player.rpc()
 	orientation_timer.start()
 
 @rpc("authority", "reliable")
 func request_announce_player():
-	announce_player.rpc_id(1, local_id, local_osid, namebox["text"], local_ready, local_team)
+	announce_player.rpc_id(1, local_id, local_osid, namebox["text"], local_ready, local_team, false)
 
 func _on_orientation_timer_timeout():
 	#print("ticktimer starting")

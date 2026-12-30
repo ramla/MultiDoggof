@@ -7,6 +7,7 @@ const ScoreSheet = preload("res://score_sheet.gd")
 const ScoredEvent = preload("res://scored_event.gd")
 const EventTracker = preload("res://event_tracker.gd")
 const AdmiralScene = preload("res://admiral.tscn")
+const GameCommandProtocol = preload("res://game_command_protocol.gd")
 
 var passed = 0
 var failed = 0
@@ -21,12 +22,18 @@ func _ready() -> void:
 	_test_objective_priorities()
 	_test_client_phase_barrier()
 	_test_match_phase_flow()
+	_test_game_command_protocol()
+	_test_movement_command_rules()
+	_test_mission_order_rules()
 	_test_hud_timer_selection()
+	_test_round_timer_start()
 	_test_match_entity_cleanup()
+	_test_detached_admiral_visibility_callback()
 	_test_event_tracker_reset()
 	_test_score_rules()
 	_test_speed_rules()
 	_test_objective_damage_rules()
+	_test_host_hit_validation()
 	_test_admiral_sync_authority()
 	_test_stable_admiral_node_paths()
 	_test_score_calculation()
@@ -94,6 +101,10 @@ func _test_readiness() -> void:
 	_check_equal("cleared hesitation means player is ready", GameRules.readiness_from_hesitation(false), true)
 	_check_equal("host accepts lobby update claiming actual sender ID", GameRules.lobby_update_matches_sender(12001, 12001), true)
 	_check_equal("host rejects lobby update claiming stale peer ID", GameRules.lobby_update_matches_sender(12001, 0), false)
+	_check_equal("readiness accepts connected peer reporting own ID in expected phase", GameRules.client_state_sender_is_valid(12001, 12001, [12001], {12001: {}}, 2, 2), true)
+	_check_equal("readiness rejects peer ID spoofing", GameRules.client_state_sender_is_valid(12001, 12002, [12001, 12002], {12001: {}, 12002: {}}, 2, 2), false)
+	_check_equal("readiness rejects disconnected peer", GameRules.client_state_sender_is_valid(12001, 12001, [], {12001: {}}, 2, 2), false)
+	_check_equal("readiness rejects out-of-order phase update", GameRules.client_state_sender_is_valid(12001, 12001, [12001], {12001: {}}, 2, 1), false)
 	_check_equal("lobby launch gate reads player readiness records", GameRules.lobby_can_launch(true, false, {
 		1: {"is_ready": true, "team": -1},
 		2: {"is_ready": false, "team": 1},
@@ -102,6 +113,15 @@ func _test_readiness() -> void:
 		1: {"is_ready": true, "team": -1},
 		2: {"is_ready": true, "team": 1},
 	}), true)
+	_check_equal("return-to-lobby roster rebuild blocks auto-launch", GameRules.lobby_can_launch(true, false, {
+		1: {"is_ready": true, "team": -1},
+		2: {"is_ready": true, "team": 1},
+	}, false), false)
+	_check_equal("incomplete return roster reannouncement is detected", GameRules.lobby_reannounce_complete([1, 2], {1: true}), false)
+	_check_equal("all peers must reannounce before lobby rebuild completes", GameRules.lobby_reannounce_complete([1, 2], {1: true, 2: true}), true)
+	_check_equal("postgame reannouncement is forced unready", GameRules.lobby_announcement_readiness(true, false, true), false)
+	_check_equal("quick launch cannot ready postgame reannouncement", GameRules.lobby_announcement_readiness(false, true, true), false)
+	_check_equal("quick launch still readies normal announcement", GameRules.lobby_announcement_readiness(false, true, false), true)
 
 
 func _test_team_selection() -> void:
@@ -154,6 +174,16 @@ func _test_match_phase_flow() -> void:
 	_check_equal("round-start barrier remains at round-start", MatchPhaseFlow.next_expected_state(MatchPhaseFlow.ClientState.Waiting4Round2Start), MatchPhaseFlow.ClientState.Waiting4Round2Start)
 	_check_equal("lobby state remains stable", MatchPhaseFlow.next_expected_state(MatchPhaseFlow.ClientState.Lobby), MatchPhaseFlow.ClientState.Lobby)
 	_check_equal("RPC phase values remain stable", [MatchPhaseFlow.ClientState.Lobby, MatchPhaseFlow.ClientState.Waiting4Spawn, MatchPhaseFlow.ClientState.Waiting4Objectives, MatchPhaseFlow.ClientState.Waiting4Round2Start], [0, 1, 2, 3])
+	_check_equal("host starts round when readiness arrives after pre-round timer", MatchPhaseFlow.should_start_round(true, true, true, false), true)
+	_check_equal("host waits for pre-round timer when clients ready early", MatchPhaseFlow.should_start_round(true, true, false, false), false)
+	_check_equal("pre-round timeout waits while clients are not ready", MatchPhaseFlow.should_start_round(true, false, true, false), false)
+	_check_equal("clients never authoritatively start round", MatchPhaseFlow.should_start_round(false, true, true, false), false)
+	_check_equal("already running round is not started twice", MatchPhaseFlow.should_start_round(true, true, true, true), false)
+	_check_equal("host starts pre-round after final readiness barrier", MatchPhaseFlow.should_start_pre_round(true, MatchPhaseFlow.MatchPhase.WaitingForRoundStart, true, false, false), true)
+	_check_equal("pre-round does not start before all clients are ready", MatchPhaseFlow.should_start_pre_round(true, MatchPhaseFlow.MatchPhase.WaitingForRoundStart, false, false, false), false)
+	_check_equal("pre-round does not start in earlier match phases", MatchPhaseFlow.should_start_pre_round(true, MatchPhaseFlow.MatchPhase.WaitingForObjectives, true, false, false), false)
+	_check_equal("client cannot start authoritative pre-round", MatchPhaseFlow.should_start_pre_round(false, MatchPhaseFlow.MatchPhase.WaitingForRoundStart, true, false, false), false)
+	_check_equal("pre-round does not restart while timer is active", MatchPhaseFlow.should_start_pre_round(true, MatchPhaseFlow.MatchPhase.WaitingForRoundStart, true, true, false), false)
 	_test_match_phase_transitions()
 
 
@@ -192,6 +222,67 @@ func _test_hud_timer_selection() -> void:
 	_check_equal("countdown format clamps expired timer", GameRules.format_countdown(-0.2), "0:00")
 
 
+func _test_round_timer_start() -> void:
+	var timer = Timer.new()
+	add_child(timer)
+	timer.one_shot = true
+	timer.wait_time = 10.0
+	timer.start(10.0)
+	_check_equal("round timer starts with configured duration", timer.wait_time, 10.0)
+	_check_equal("round timer is running after explicit start", timer.is_stopped(), false)
+	_check_equal("round timer starts with near-full remaining time", timer.time_left > 9.0 and timer.time_left <= 10.0, true)
+	timer.stop()
+	timer.queue_free()
+
+
+func _test_game_command_protocol() -> void:
+	var roster = {1: {"team": -1}, 22: {"team": 1}}
+	var peers = [22]
+	var valid_command = {
+		"protocol_version": GameCommandProtocol.PROTOCOL_VERSION,
+		"session_id": 9001,
+		"sequence": 1,
+		"kind": GameCommandProtocol.COMMAND_MOVEMENT_INPUT,
+		"payload": {"throttle": 1.0, "destination": Vector2(10, 20), "stopped": false},
+	}
+	var valid = GameCommandProtocol.validate_envelope(valid_command, 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, [MatchPhaseFlow.MatchPhase.ActiveRound], 0, GameCommandProtocol.GAMEPLAY_COMMANDS)
+	_check_equal("valid connected sender command is accepted", valid["accepted"], true)
+	_check_equal("valid command preserves intent payload", valid["payload"], valid_command["payload"])
+	_check_equal("valid command consumes its sequence", valid["sequence_consumed"], true)
+
+	var spoofed = valid_command.duplicate(true)
+	spoofed["payload"]["player_id"] = 1
+	var spoofed_result = GameCommandProtocol.validate_envelope(spoofed, 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, [MatchPhaseFlow.MatchPhase.ActiveRound], 0, GameCommandProtocol.GAMEPLAY_COMMANDS)
+	_check_equal("client-supplied player identity is rejected", spoofed_result["accepted"], false)
+	_check_equal("client-supplied identity rejection is explicit", spoofed_result["reason"], "invalid_payload")
+
+	_check_command_rejected("unknown sender is rejected", valid_command, 99, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "unknown_sender")
+	_check_command_rejected("disconnected roster peer is rejected", valid_command, 22, [], roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "disconnected_sender")
+	_check_command_rejected("stale session is rejected", valid_command, 22, peers, roster, 9002, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "stale_session")
+	_check_command_rejected("protocol mismatch is rejected", _command_with(valid_command, "protocol_version", 2), 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "protocol_mismatch")
+	_check_command_rejected("duplicate command sequence is rejected", valid_command, 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 1, "duplicate_sequence")
+	_check_command_rejected("wrong phase command is rejected", valid_command, 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.PostRound, 0, "wrong_phase")
+	_check_command_rejected("unsupported command kind is rejected", _command_with(valid_command, "kind", "set_health"), 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "unsupported_command")
+	_check_command_rejected("malformed command is rejected", ["not", "a", "dictionary"], 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "malformed_command")
+	_check_command_rejected("non-finite payload values are rejected", _command_with(valid_command, "payload", {"throttle": INF}), 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, 0, "invalid_payload")
+	var next_after_rejected := GameCommandProtocol.validate_envelope(_command_with(valid_command, "sequence", 2), 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.ActiveRound, [MatchPhaseFlow.MatchPhase.ActiveRound], 1, GameCommandProtocol.GAMEPLAY_COMMANDS)
+	_check_equal("new sequence after prior command is accepted", next_after_rejected["accepted"], true)
+	var invalid_phase_next := GameCommandProtocol.validate_envelope(_command_with(valid_command, "sequence", 3), 22, peers, roster, 9001, MatchPhaseFlow.MatchPhase.PostRound, [MatchPhaseFlow.MatchPhase.ActiveRound], 1, GameCommandProtocol.GAMEPLAY_COMMANDS)
+	_check_equal("wrong phase rejection consumes fresh sequence", invalid_phase_next["sequence_consumed"], true)
+
+
+func _check_command_rejected(test_name: String, command: Variant, sender_id: int, peers: Array, roster: Dictionary, session_id: int, phase: int, last_sequence: int, expected_reason: String) -> void:
+	var result = GameCommandProtocol.validate_envelope(command, sender_id, peers, roster, session_id, phase, [MatchPhaseFlow.MatchPhase.ActiveRound], last_sequence, GameCommandProtocol.GAMEPLAY_COMMANDS)
+	_check_equal(test_name, result["accepted"], false)
+	_check_equal(test_name + " reason", result["reason"], expected_reason)
+
+
+func _command_with(command: Dictionary, key: String, value: Variant) -> Dictionary:
+	var updated = command.duplicate(true)
+	updated[key] = value
+	return updated
+
+
 func _test_match_entity_cleanup() -> void:
 	var admiral_container = Node2D.new()
 	var objective_container = Node2D.new()
@@ -200,13 +291,17 @@ func _test_match_entity_cleanup() -> void:
 	var second_entity = Node2D.new()
 	var preserved_level_child = Node2D.new()
 	var ghost = Node2D.new()
+	var admiral_for_cleanup = AdmiralScene.instantiate()
 	admiral_container.add_child(first_entity)
+	admiral_container.add_child(admiral_for_cleanup)
 	objective_container.add_child(second_entity)
 	objective_container.add_child(preserved_level_child)
 	ghost_container.add_child(ghost)
 	var registry = {1: first_entity, 2: second_entity}
 	var objectives = {3: second_entity}
 
+	MatchLifecycle.prepare_spawned_entities(admiral_container)
+	_check_equal("match cleanup marks admirals before detaching them", admiral_for_cleanup.is_tearing_down, true)
 	MatchLifecycle.clear_match_entities(admiral_container, objective_container, registry, objectives)
 	_check_equal("match reset removes old admirals", admiral_container.get_child_count(), 0)
 	_check_equal("match reset removes old objectives", objective_container.get_child_count(), 1)
@@ -236,6 +331,13 @@ func _test_event_tracker_reset() -> void:
 	event_tracker.free()
 
 
+func _test_detached_admiral_visibility_callback() -> void:
+	var admiral = AdmiralScene.instantiate()
+	admiral.ghost_last_known_admiral_location(27)
+	_check_equal("detached admiral visibility callback does not create fog timers", admiral.fog_of_war_timers.size(), 0)
+	admiral.free()
+
+
 func _test_score_rules() -> void:
 	var scoring = {
 		"admiral_damaged": 10,
@@ -258,6 +360,39 @@ func _test_speed_rules() -> void:
 	_check_equal("negative input decelerates", GameRules.speed_after_input(20.0, -1.0, 0.1, 10.0, 25.0, 100.0, 50.0), 15.0)
 	_check_equal("acceleration clamps at maximum speed", GameRules.speed_after_input(24.0, 1.0, 0.1, 10.0, 25.0, 100.0, 50.0), 25.0)
 	_check_equal("deceleration clamps at minimum speed", GameRules.speed_after_input(11.0, -1.0, 0.1, 10.0, 25.0, 100.0, 50.0), 10.0)
+	_check_equal("idle fuel use matches configured rate", GameRules.movement_fuel_consumption(0.0, 0.5, 10.0, 10.0, 100.0, 55.0, 10.0), 5.0)
+	_check_equal("moving fuel use matches configured formula", GameRules.movement_fuel_consumption(20.0, 0.5, 10.0, 10.0, 100.0, 55.0, 10.0), 127.5)
+	_check_equal("finite destination accepted without guessed map bounds", GameRules.movement_destination_is_finite(Vector2(500, 300)), true)
+	_check_equal("non-finite movement destination rejected", GameRules.movement_destination_is_finite(Vector2(INF, 300)), false)
+
+
+func _test_movement_command_rules() -> void:
+	var valid_payload = {"destination": Vector2(100, 200), "throttle": 0.5, "stopped": false}
+	_check_equal("well-formed movement payload is valid", GameCommandProtocol.validate_movement_payload(valid_payload), true)
+	_check_equal("movement payload rejects throttle above one", GameCommandProtocol.validate_movement_payload({"destination": Vector2(100, 200), "throttle": 1.1, "stopped": false}), false)
+	_check_equal("movement payload allows large finite destination pending bounds design", GameCommandProtocol.validate_movement_payload({"destination": Vector2(20000, 200), "throttle": 0.5, "stopped": false}), true)
+	_check_equal("movement payload rejects non-finite destination", GameCommandProtocol.validate_movement_payload({"destination": Vector2(INF, 200), "throttle": 0.5, "stopped": false}), false)
+	_check_equal("movement payload rejects missing intent fields", GameCommandProtocol.validate_movement_payload({"destination": Vector2(100, 200)}), false)
+	_check_equal("recon order payload accepts finite destination", GameCommandProtocol.validate_mission_payload(GameCommandProtocol.COMMAND_RECON_ORDER, {"destination": Vector2(100, 200)}), true)
+	_check_equal("attack order payload accepts finite destination pending bounds design", GameCommandProtocol.validate_mission_payload(GameCommandProtocol.COMMAND_ATTACK_ORDER, {"destination": Vector2(20000, 200)}), true)
+	_check_equal("attack order rejects non-finite destination", GameCommandProtocol.validate_mission_payload(GameCommandProtocol.COMMAND_ATTACK_ORDER, {"destination": Vector2(INF, 200)}), false)
+	_check_equal("mission order payload rejects client-supplied resource claim", GameCommandProtocol.validate_mission_payload(GameCommandProtocol.COMMAND_ATTACK_ORDER, {"destination": Vector2(100, 200), "munitions": 999}), false)
+
+
+func _test_mission_order_rules() -> void:
+	_check_equal("eligible recon order is accepted", GameRules.mission_order_rejection(true, false, false, false, 100.0, 25.0, 4, false), "")
+	_check_equal("active mission order is rejected", GameRules.mission_order_rejection(true, true, false, false, 100.0, 25.0, 4, false), "mission_cooldown")
+	_check_equal("mission during cooldown is rejected", GameRules.mission_order_rejection(false, false, false, false, 100.0, 25.0, 4, false), "mission_cooldown")
+	_check_equal("mission without avgas is rejected", GameRules.mission_order_rejection(true, false, false, false, 24.0, 25.0, 4, false), "no_aviation_fuel")
+	_check_equal("attack without munitions is rejected", GameRules.mission_order_rejection(true, false, false, false, 100.0, 25.0, 0, true), "no_munitions")
+	_check_equal("destroyed admiral cannot order a mission", GameRules.mission_order_rejection(true, false, true, false, 100.0, 25.0, 4, false), "admiral_destroyed")
+	_check_equal("disconnected admiral cannot order a mission", GameRules.mission_order_rejection(true, false, false, true, 100.0, 25.0, 4, false), "admiral_disconnected")
+	_check_equal("host accepts valid enemy hit", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 1, 4, false), "")
+	_check_equal("non-host cannot resolve a hit", GameRules.host_hit_rejection(false, true, -1, 1, false, false, true, 1, 4, false), "wrong_authority_or_phase")
+	_check_equal("friendly target hit is rejected", GameRules.host_hit_rejection(true, true, -1, -1, false, false, true, 1, 4, false), "friendly_target")
+	_check_equal("inactive attack is rejected", GameRules.host_hit_rejection(true, true, -1, 1, false, false, false, 1, 4, false), "inactive_attack")
+	_check_equal("hit without onboard attack is rejected", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 0, 4, false), "inactive_attack")
+	_check_equal("destroyed target cannot receive another hit", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 1, 4, true), "target_destroyed")
 
 
 func _test_objective_damage_rules() -> void:
@@ -273,11 +408,24 @@ func _test_objective_damage_rules() -> void:
 	_check_equal("overkill preserves negative resulting health", overkilled["health"], -2)
 
 
+func _test_host_hit_validation() -> void:
+	_check_equal("host accepts eligible attack hit", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 1, 4, false), "")
+	_check_equal("client cannot apply attack hit", GameRules.host_hit_rejection(false, true, -1, 1, false, false, true, 1, 4, false), "wrong_authority_or_phase")
+	_check_equal("hit is rejected outside active round", GameRules.host_hit_rejection(true, false, -1, 1, false, false, true, 1, 4, false), "wrong_authority_or_phase")
+	_check_equal("friendly fire hit is rejected", GameRules.host_hit_rejection(true, true, -1, -1, false, false, true, 1, 4, false), "friendly_target")
+	_check_equal("hit without attack mission is rejected", GameRules.host_hit_rejection(true, true, -1, 1, false, false, false, 1, 4, false), "inactive_attack")
+	_check_equal("hit without ammunition is rejected", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 1, 0, false), "inactive_attack")
+	_check_equal("already destroyed target cannot be hit", GameRules.host_hit_rejection(true, true, -1, 1, false, false, true, 1, 4, true), "target_destroyed")
+
+
 func _test_admiral_sync_authority() -> void:
 	var admiral = AdmiralScene.instantiate()
 	admiral.set_multiplayer_authority(27)
 	var synchronizer = admiral.get_node("MultiplayerSynchronizer")
-	_check_equal("admiral synchronizer shares player authority", synchronizer.get_multiplayer_authority(), 27)
+	_check_equal("remaining admiral sync properties preserve owner authority", synchronizer.get_multiplayer_authority(), 27)
+	var replication = synchronizer.replication_config
+	_check_equal("admiral position is no longer player-authority replicated", replication.get_properties().has(NodePath(".:position")), false)
+	_check_equal("admiral rotation is no longer player-authority replicated", replication.get_properties().has(NodePath(".:rotation")), false)
 	admiral.free()
 
 

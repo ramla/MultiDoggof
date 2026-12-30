@@ -74,3 +74,11 @@ static func next_expected_state(state: int) -> int:
 		ClientState.Waiting4Objectives:
 			return ClientState.Waiting4Round2Start
 	return state
+
+
+static func should_start_round(is_host: bool, clients_ready: bool, pre_round_complete: bool, round_running: bool) -> bool:
+	return is_host and clients_ready and pre_round_complete and not round_running
+
+
+static func should_start_pre_round(is_host: bool, phase: int, clients_ready: bool, pre_round_running: bool, round_running: bool) -> bool:
+	return is_host and phase == MatchPhase.WaitingForRoundStart and clients_ready and not pre_round_running and not round_running

@@ -88,42 +88,34 @@ func plan_attack_mission():
 		$Icon.visible = false
 
 func order_attack_mission(action_click_position):
-	if cooldown_ready == true && get_parent().munitions > 0 && get_parent().aviation_fuel >= aviation_fuel_consumption:
-		get_parent().sfx.play_takeoff()
-		
-		area.disabled = false
-		area.visible = false
-		
-		ordered_position = action_click_position
-		
-		hurtbox_animation_node["speed_scale"] = 1
-		hurtbox_animation_node.stop()
-		hurtbox_animation_node.play("attack")
-		
-		effect_attack.get_owner().look_at(get_global_mouse_position())
-		effect_attack.restart()
-		effect_attack["emitting"] = true
-		
-		mission_timer.start()
-		
-		cooldown_ready = false
-		$Icon.visible = false
-		effect_running = true
-		mission_over = false
-		#print("mission_over = false")
-		
-		reserve_munitions()
-		
-		#print("attack mission takes off, mission duration ", str(cooldown_timer.wait_time + mission_duration))
-		attack_mission_takeoff.emit(cooldown_timer.wait_time + mission_duration)
-		aviation_fuel_used.emit(aviation_fuel_consumption)
-		
-	else:
-		if get_parent().munitions <= 0:
-			print("no munitions")
-			no_munitions.emit()
-		if get_parent().aviation_fuel < aviation_fuel_consumption:
-			no_aviation_fuel.emit()
+	if not cooldown_ready or get_parent().munitions <= 0 or get_parent().aviation_fuel < aviation_fuel_consumption:
+		return false
+	return begin_authoritative_order(action_click_position)
+
+
+func begin_authoritative_order(action_click_position: Vector2, accepted_by_host: bool = false) -> bool:
+	if not accepted_by_host and (not cooldown_ready or not mission_timer.is_stopped()):
+		return false
+	if accepted_by_host:
+		mission_timer.stop()
+		cooldown_timer.stop()
+	area.disabled = false
+	area.visible = false
+	ordered_position = action_click_position
+	hurtbox_animation_node["speed_scale"] = 1
+	hurtbox_animation_node.stop()
+	hurtbox_animation_node.play("attack")
+	effect_attack.get_owner().look_at(action_click_position)
+	effect_attack.restart()
+	effect_attack["emitting"] = true
+	mission_timer.start()
+	cooldown_ready = false
+	$Icon.visible = false
+	effect_running = true
+	mission_over = false
+	reserve_munitions()
+	attack_mission_takeoff.emit(cooldown_timer.wait_time + mission_duration)
+	return true
 func _on_animation_finished(_anim_name):
 	#print(_anim_name, " anim finished")
 	pass
@@ -134,7 +126,7 @@ func _on_mission_timer_timeout():
 	mission_over = true
 	#print("mission_over = true")
 	cooldown_timer.start()
-	if munitions_onboard != 0:
+	if munitions_onboard != 0 and is_instance_valid(get_parent().sfx):
 		get_parent().sfx.play_attack_not_found()
 
 func _on_effect_attack_finished():

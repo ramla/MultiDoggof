@@ -140,6 +140,15 @@ func munitions_used():
 	if munitions <= 2:
 		%MunitionsAmount["theme_override_colors/font_color"] = "ff0900"
 
+
+func sync_mission_resources(in_aviation_fuel: float, in_munitions: int) -> void:
+	aviation_fuel = maxf(0.0, in_aviation_fuel)
+	munitions = maxi(0, in_munitions)
+	%AviationFuelAmount["text"] = str(aviation_fuel)
+	%MunitionsAmount["text"] = str(munitions)
+	if munitions <= 2:
+		%MunitionsAmount["theme_override_colors/font_color"] = "ff0900"
+
 func _on_no_munitions():
 	munitions_animation_node.play("no_munitions")
 	get_parent().sfx.play_no_munitions()

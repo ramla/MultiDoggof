@@ -67,6 +67,44 @@ static func speed_after_input(current_speed: float, speed_input: float, delta: f
 	return clampf(current_speed + delta * speed_input * rate, min_speed, max_speed)
 
 
+static func movement_fuel_consumption(speed: float, delta: float, min_speed: float, idle_consumption: float, base_consumption: float, inefficiency: float, divider: float) -> float:
+	if speed < min_speed - 1.0:
+		return idle_consumption * delta
+	return ((base_consumption * speed + inefficiency * (speed - min_speed)) * delta) / divider
+
+
+static func movement_destination_is_finite(destination: Vector2) -> bool:
+	return is_finite(destination.x) and is_finite(destination.y)
+
+
+static func mission_order_rejection(is_ready: bool, mission_active: bool, is_destroyed: bool, is_disconnected: bool, aviation_fuel: float, aviation_fuel_cost: float, munitions: int, requires_munitions: bool) -> String:
+	if is_destroyed:
+		return "admiral_destroyed"
+	if is_disconnected:
+		return "admiral_disconnected"
+	if mission_active or not is_ready:
+		return "mission_cooldown"
+	if aviation_fuel < aviation_fuel_cost:
+		return "no_aviation_fuel"
+	if requires_munitions and munitions <= 0:
+		return "no_munitions"
+	return ""
+
+
+static func host_hit_rejection(is_host: bool, active_round: bool, attacker_team: int, target_team: int, attacker_destroyed: bool, attacker_disconnected: bool, mission_active: bool, munitions_onboard: int, munitions: int, target_destroyed: bool) -> String:
+	if not is_host or not active_round:
+		return "wrong_authority_or_phase"
+	if attacker_destroyed or attacker_disconnected:
+		return "invalid_attacker"
+	if attacker_team == target_team:
+		return "friendly_target"
+	if target_destroyed:
+		return "target_destroyed"
+	if not mission_active or munitions_onboard <= 0 or munitions <= 0:
+		return "inactive_attack"
+	return ""
+
+
 static func objective_damage_result(current_health: int, damage: int) -> Dictionary:
 	var resulting_health = current_health - damage
 	var destroyed = resulting_health <= 0
@@ -108,11 +146,30 @@ static func lobby_update_matches_sender(sender_id: int, claimed_player_id: int) 
 	return sender_id == claimed_player_id
 
 
-static func lobby_can_launch(is_host: bool, already_launched: bool, playerbase: Dictionary) -> bool:
-	if not is_host or already_launched or not are_all_players_ready(playerbase):
+static func client_state_sender_is_valid(sender_id: int, claimed_player_id: int, connected_peer_ids: Variant, playerbase: Dictionary, expected_phase: int, current_phase: int) -> bool:
+	if sender_id <= 1 or sender_id != claimed_player_id or not connected_peer_ids.has(sender_id) or not playerbase.has(sender_id):
+		return false
+	return current_phase == expected_phase
+
+
+static func lobby_can_launch(is_host: bool, already_launched: bool, playerbase: Dictionary, lobby_rebuild_complete: bool = true) -> bool:
+	if not is_host or already_launched or not lobby_rebuild_complete or not are_all_players_ready(playerbase):
 		return false
 	var counts = count_team_assignments(playerbase)
 	return counts["all_in_team"] and counts["team1"] >= 1 and counts["team2"] >= 1
+
+
+static func lobby_reannounce_complete(expected_peer_ids: Array, seen_peer_ids: Dictionary) -> bool:
+	for peer_id in expected_peer_ids:
+		if not seen_peer_ids.get(peer_id, false):
+			return false
+	return true
+
+
+static func lobby_announcement_readiness(is_ready: bool, quick_launch: bool, is_postgame_reannounce: bool) -> bool:
+	if is_postgame_reannounce:
+		return false
+	return true if quick_launch else is_ready
 
 
 static func team_with_fewer_players(playerbase: Dictionary, tie_breaker: int) -> int:

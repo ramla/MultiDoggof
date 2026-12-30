@@ -101,41 +101,39 @@ func cancel_plan_recon_mission():
 		$Icon.visible = false
 
 func order_recon_mission(action_click_position):
-	if cooldown_ready == true && get_parent().aviation_fuel >= aviation_fuel_consumption:
-		print(get_parent().aviation_fuel)
-		get_parent().sfx.play_takeoff()
-		
-		ordered_position = action_click_position
-		area.look_at(action_click_position)
-		area.disabled = false
-		area.visible = false
-		spotted_someone = false
-		
-		spotbox_animation_node["speed_scale"] = 1.5
-		spotbox_animation_node.stop()
-		spotbox_animation_node.play("recon")
+	if not cooldown_ready or get_parent().aviation_fuel < aviation_fuel_consumption:
+		return false
+	return begin_authoritative_order(action_click_position)
 
-		effect_recon.restart()
-		effect_recon["emitting"] = true
 
-		cooldown_ready = false
-		$Icon.visible = false
-		effect_running = true
-		mission_timer.start()
-		
-		#print("recon mission takes off, mission duration ", str(cooldown_timer.wait_time + spotbox_animation_node["speed_scale"]*spotbox_animation_node.current_animation_length))
-		#print("also cooldown reyad = false, icon visible = false, area visible = false, effect running = true")
-		recon_mission_takeoff.emit(cooldown_timer.wait_time + spotbox_animation_node["speed_scale"]*spotbox_animation_node.current_animation_length)
-		aviation_fuel_used.emit(aviation_fuel_consumption)
-		planning = false
-	elif get_parent().aviation_fuel < aviation_fuel_consumption:
-		print("no aviation fuel")
-		no_aviation_fuel.emit()
+func begin_authoritative_order(action_click_position: Vector2, accepted_by_host: bool = false) -> bool:
+	if not accepted_by_host and (not cooldown_ready or not mission_timer.is_stopped()):
+		return false
+	if accepted_by_host:
+		mission_timer.stop()
+		cooldown_timer.stop()
+	ordered_position = action_click_position
+	area.look_at(action_click_position)
+	area.disabled = false
+	area.visible = false
+	spotted_someone = false
+	spotbox_animation_node["speed_scale"] = 1.5
+	spotbox_animation_node.stop()
+	spotbox_animation_node.play("recon")
+	effect_recon.restart()
+	effect_recon["emitting"] = true
+	cooldown_ready = false
+	$Icon.visible = false
+	effect_running = true
+	mission_timer.start()
+	recon_mission_takeoff.emit(cooldown_timer.wait_time + spotbox_animation_node["speed_scale"] * spotbox_animation_node.current_animation_length)
+	planning = false
+	return true
 
 func _on_mission_timer_timeout():
 	area.disabled = true
 	effect_running = false #hack b/c couldn't get particle emitter to emit "finished"
-	if !spotted_someone:
+	if !spotted_someone and is_instance_valid(get_parent().sfx):
 		get_parent().sfx.play_recon_not_found()
 	print("recon mission timer timeout")
 

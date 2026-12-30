@@ -1,6 +1,8 @@
 extends CharacterBody2D
 class_name Admiral
 
+const GameCommandProtocol = preload("res://game_command_protocol.gd")
+
 signal destroyed(destroyed_id)
 signal damage_taken(int)
 signal spotted(spotted_id)
@@ -9,6 +11,7 @@ signal cprint_signal(String)
 
 var is_destroyed: bool = true
 var is_disconnected: bool = true
+var is_tearing_down: bool = false
 var on_round_timer = false
 
 const MAX_ACCEL = 100
@@ -27,6 +30,9 @@ var fuel_oil_consumption_base = Overseer.game_settings["admiral"]["fuel_oil_cons
 var fuel_oil_consumption_ineff = Overseer.game_settings["admiral"]["fuel_oil_consumption_ineff"]
 var fuel_oil_consumption_divider = Overseer.game_settings["admiral"]["fuel_oil_consumption_divider"]
 var current_fuel_oil_consumption = 0
+var movement_command_accumulator: float = 0.0
+const MOVEMENT_COMMAND_INTERVAL := 0.1
+var movement_stopped: bool = false
 
 var speed = min_speed
 var previous_speed = min_speed
@@ -82,7 +88,7 @@ func _process(_delta):
 		if Input.is_action_pressed("attack_action") && attack_mission.is_ready() && !is_destroyed:
 			attack_mission.plan_attack_mission()
 			if Input.is_action_just_pressed("action_click") or Input.is_action_just_released("action_click"):
-				attack_mission.order_attack_mission(get_global_mouse_position())
+				get_parent().get_parent().request_game_command(GameCommandProtocol.COMMAND_ATTACK_ORDER, {"destination": get_global_mouse_position()})
 				get_window().set_input_as_handled()
 			get_window().set_input_as_handled()
 		
@@ -92,7 +98,7 @@ func _process(_delta):
 		if Input.is_action_pressed("recon_action") && recon_mission.is_ready() && !is_destroyed:
 			recon_mission.plan_recon_mission()
 			if Input.is_action_just_pressed("action_click") or Input.is_action_just_released("action_click"):
-				recon_mission.order_recon_mission(get_global_mouse_position())
+				get_parent().get_parent().request_game_command(GameCommandProtocol.COMMAND_RECON_ORDER, {"destination": get_global_mouse_position()})
 				get_window().set_input_as_handled()
 			get_window().set_input_as_handled()
 		
@@ -104,28 +110,57 @@ func _process(_delta):
 		#pass
 
 func _physics_process(delta):
-	#if !is_destroyed:
-	if is_player && on_round_timer:
-		consume_fuel_oil(delta)
-		do_moves(delta)
+	if not on_round_timer or is_destroyed or is_disconnected or is_tearing_down:
+		return
+	var game = get_parent().get_parent()
+	if is_player:
+		_submit_movement_input(delta, game)
+	if game.hosting:
+		_simulate_authoritative_movement(delta)
 
-func do_moves(delta):
-	if Input.is_action_pressed("move_click") && fuel_oil > 0:
+
+func _submit_movement_input(delta: float, game: Node) -> void:
+	if Input.is_action_pressed("move_click"):
 		click_position = get_global_mouse_position()
-		speed = previous_speed
-	elif Input.is_action_just_pressed("stop"):
-		click_position = position
+		movement_stopped = false
+	if Input.is_action_just_pressed("stop"):
+		click_position = global_position
+		movement_stopped = true
+	speed_input = 0.0 if movement_stopped else Input.get_axis("decelerate", "accelerate")
+	movement_command_accumulator += delta
+	if movement_command_accumulator < MOVEMENT_COMMAND_INTERVAL:
+		return
+	movement_command_accumulator = 0.0
+	game.request_game_command(GameCommandProtocol.COMMAND_MOVEMENT_INPUT, {
+		"destination": click_position,
+		"throttle": speed_input,
+		"stopped": movement_stopped,
+	})
 
-	var target_position = (click_position - position).normalized()
-	speed = get_speed(delta)
-	
-	if position.distance_to(click_position) > 3:
-		velocity = target_position * speed
+
+func set_movement_intent(destination: Vector2, throttle: float, stopped: bool) -> void:
+	click_position = destination
+	speed_input = clampf(throttle, -1.0, 1.0)
+	movement_stopped = stopped
+	if stopped:
+		click_position = global_position
+		speed_input = 0.0
+
+
+func _simulate_authoritative_movement(delta: float) -> void:
+	if fuel_oil <= 0.0:
+		click_position = global_position
+		speed_input = 0.0
+	consume_fuel_oil(delta)
+	speed = GameRules.speed_after_input(speed, speed_input, delta, min_speed, max_speed, MAX_ACCEL, MAX_DECEL)
+	if global_position.distance_to(click_position) > 3.0:
+		velocity = (click_position - global_position).normalized() * speed
 		move_and_slide()
 		look_at(click_position)
 		previous_speed = speed
-	else: 
-		speed = 0
+	else:
+		velocity = Vector2.ZERO
+		speed = 0.0
 
 func get_speed(delta):
 	speed_input = Input.get_axis("decelerate", "accelerate")
@@ -133,21 +168,25 @@ func get_speed(delta):
 	return(speed)
 
 func consume_fuel_oil(delta):
-	if speed < min_speed - 1 :
-		current_fuel_oil_consumption = fuel_oil_consumption_idle * delta
-		#print("consuming ", current_fuel_oil_consumption, " /delta while idling (min_speed - speed = ", min_speed - speed)
-	else:
-		current_fuel_oil_consumption = ((fuel_oil_consumption_base * speed + fuel_oil_consumption_ineff * (speed - min_speed)) * delta) / fuel_oil_consumption_divider
-		#print("consuming ", current_fuel_oil_consumption, " /delta @ speed ", speed)
+	current_fuel_oil_consumption = GameRules.movement_fuel_consumption(
+		speed,
+		delta,
+		min_speed,
+		fuel_oil_consumption_idle,
+		fuel_oil_consumption_base,
+		fuel_oil_consumption_ineff,
+		fuel_oil_consumption_divider
+	)
 	fuel_oil -= current_fuel_oil_consumption
 	if fuel_oil <= 0:
 		click_position = position
-		if !fuel_oil_sfx_played:
+		if !fuel_oil_sfx_played and is_instance_valid(sfx):
 			sfx.play_no_fuel()
 			fuel_oil_sfx_played = true
 
-func init(id, in_playername, in_team, local_team, in_local_id):
+func init(id, in_playername, in_team, local_team, in_local_id, is_host: bool = false):
 	game_settings = Overseer.game_settings
+	is_tearing_down = false
 	entity_id = id
 	local_id = in_local_id
 	team = in_team
@@ -166,15 +205,13 @@ func init(id, in_playername, in_team, local_team, in_local_id):
 	attack_mission.connect("body_entered", _on_attack_body_entered)
 	view_distance.connect("body_entered", _on_view_distance_body_entered)
 	view_distance.connect("body_exited", _on_view_distance_body_exited)
+	if is_host:
+		attack_mission.connect("munitions_used", _on_munitions_used)
 	if local_id == entity_id:
 		blue = true
 		is_player = true
 		t_color = game_settings["blue"]
 		self.collision_layer = 2
-		view_distance.collision_mask = 12
-		recon_mission.collision_mask = 12
-		attack_mission.collision_mask = 12
-		attack_mission.connect("munitions_used", _on_munitions_used)
 		%HUD.init(health, munitions, fuel_oil, aviation_fuel, local_id)
 		$ViewDistance/CollisionVisual["shape"]["radius"] = game_settings["admiral"]["line_of_sight_radius"]
 		$ViewDistance/LineOfSightVisualized["visible"] = true
@@ -199,11 +236,16 @@ func init(id, in_playername, in_team, local_team, in_local_id):
 		recon_mission.collision_mask = 16
 		attack_mission.collision_mask = 16
 	set_visual()
+	if is_host:
+		view_distance.collision_mask = 12
+		recon_mission.collision_mask = 14
+		attack_mission.collision_mask = 14
 	if team == -1:
 		spawn = game_settings["admiral"]["spawn_east"] + Vector2(0,0)#randf_range(-100,100))
 	else:
 		spawn = game_settings["admiral"]["spawn_west"] + Vector2(0,0)#randf_range(-100,100))
 	global_position = spawn
+	click_position = spawn
 	if !is_player:
 		%HUD.queue_free()
 		apply_fog_of_war()
@@ -221,12 +263,14 @@ func start_round():
 			admiral.apply_fog_of_war()
 	
 	on_round_timer = true
-	%HUD.start_round()
+	if is_player:
+		%HUD.start_round()
 	cprint("Round started!")
 	
 func start_post_round():
 	cprint("Round over!")
-	%HUD.start_post_round()
+	if is_player:
+		%HUD.start_post_round()
 	on_round_timer = false
 
 func set_visual():
@@ -250,6 +294,9 @@ func set_visual():
 func disconnect_admiral():
 	is_disconnected = true
 
+func prepare_for_match_cleanup() -> void:
+	is_tearing_down = true
+
 func cprint(arg0, _arg1 = "", _arg2 = "", _arg3 = "", _arg4 = "", _arg5 = "", _arg6 = "", _arg7 = "", _arg8 = "", _arg9 = "", _arg10 = "", _arg11 = "", _arg12 = ""):
 	if is_player:
 		var x = [arg0, _arg1, _arg2, _arg3, _arg4, _arg5, _arg6, _arg7, _arg8, _arg9, _arg10, _arg11, _arg12]
@@ -262,9 +309,18 @@ func apply_fog_of_war():
 	#cprint("FOW active on "+ str(entity_id)+ " at "+ str(local_id))
 	hide()
 
-func ghost_last_known_admiral_location(spotted_entity_id):
+func ghost_last_known_admiral_location(spotted_entity_id, last_known_position: Variant = null):
+	if is_tearing_down or not is_inside_tree() or entity_id == spotted_entity_id:
+		return
+	if not admirals.has(spotted_entity_id):
+		return
+	var spotted_admiral = admirals[spotted_entity_id]
+	if not is_instance_valid(spotted_admiral) or spotted_admiral.is_tearing_down or not spotted_admiral.is_inside_tree():
+		return
+	if typeof(last_known_position) == TYPE_VECTOR2 and GameRules.movement_destination_is_finite(last_known_position):
+		spotted_admiral.global_position = last_known_position
 	if entity_id != spotted_entity_id:
-		admirals[spotted_entity_id].show()
+		spotted_admiral.show()
 		if !fog_of_war_timers.has(spotted_entity_id):
 			var fow_timer_instantiated = timer_scene.instantiate()
 			add_child(fow_timer_instantiated)
@@ -277,16 +333,21 @@ func ghost_last_known_admiral_location(spotted_entity_id):
 
 func _on_return_fog_of_war(seen_entity_id):
 	#cprint(seen_entity_id, "'s FOW timer activation on ", entity_id, " at ", local_id)
-	if admirals[seen_entity_id].in_line_of_sight:
+	if is_tearing_down or not is_inside_tree() or not admirals.has(seen_entity_id):
+		return
+	var seen_admiral = admirals[seen_entity_id]
+	if not is_instance_valid(seen_admiral) or seen_admiral.is_tearing_down or not seen_admiral.is_inside_tree():
+		return
+	if seen_admiral.in_line_of_sight:
 		spotted.emit(seen_entity_id)
 		return
-	admirals[seen_entity_id].hide()
+	seen_admiral.hide()
 	var ghost_instantiated = ghost_scene.instantiate()
-	ghost_instantiated.init(seen_entity_id, admirals[seen_entity_id].position, admirals[seen_entity_id].blue, true)
+	ghost_instantiated.init(seen_entity_id, seen_admiral.position, seen_admiral.blue, true)
 	get_parent().get_parent().get_node("Ghosts").add_child(ghost_instantiated)
 
 func _on_view_distance_body_entered(body):
-	if body is Admiral:
+	if not is_tearing_down and is_inside_tree() and body is Admiral and not body.is_tearing_down:
 		var spotted_entity_id = body.entity_id
 		if entity_id == spotted_entity_id:
 			return
@@ -298,73 +359,53 @@ func _on_view_distance_body_entered(body):
 		admirals[spotted_entity_id].in_line_of_sight = true
 
 func _on_view_distance_body_exited(body):
-	if body is Admiral:
+	if not is_tearing_down and is_inside_tree() and body is Admiral and not body.is_tearing_down:
 		var spotted_entity_id = body.entity_id
 		#cprint(spotted_entity_id, " left line of sight of ", entity_id)
 		admirals[spotted_entity_id].in_line_of_sight = false
 		ghost_last_known_admiral_location(spotted_entity_id)
 
 func _on_recon_body_entered(body):
-	if body is Admiral:
+	if get_parent().get_parent().hosting and not is_tearing_down and is_inside_tree() and body is Admiral and not body.is_tearing_down:
 		var spotted_entity_id = body.entity_id
 		cprint("Your recon spotted ", get_playername(spotted_entity_id))
 		ghost_last_known_admiral_location(spotted_entity_id)
 		spotted.emit(spotted_entity_id)
 		recon_mission.spotted_someone = true
-		if admirals[spotted_entity_id].blue:
-			sfx.play_friendly_spotted()
-		else:
-			sfx.play_enemy_spotted()
+		get_parent().get_parent().relay_host_recon_spot(entity_id, spotted_entity_id)
+		if is_instance_valid(sfx):
+			if admirals[spotted_entity_id].blue:
+				sfx.play_friendly_spotted()
+			else:
+				sfx.play_enemy_spotted()
 
 func _on_attack_body_entered(body):
+	if not get_parent().get_parent().hosting or is_tearing_down or not is_inside_tree():
+		return
 	if body is Admiral:
 		var spotted_entity_id = body.entity_id
-		if !admirals[spotted_entity_id].blue && attack_mission.munitions_onboard > 0:
+		if body.team != team && attack_mission.munitions_onboard > 0:
 			attack_mission.area.set_deferred("disabled", true)
-			deal_damage.rpc(spotted_entity_id)
-			attack_mission.spend_munitions()
+			get_parent().get_parent().resolve_host_attack(self, body)
 			cprint("Your attackers struck ", get_playername(spotted_entity_id), "!")
-			sfx.play_got_em()
 		elif attack_mission.munitions_onboard <= 0:
-			sfx.play_enemy_spotted()
+			if is_instance_valid(sfx):
+				sfx.play_enemy_spotted()
 		else:
 			cprint("Your attackers spotted ", get_playername(spotted_entity_id))
-			sfx.play_friendly_spotted()
+			if is_instance_valid(sfx):
+				sfx.play_friendly_spotted()
 		ghost_last_known_admiral_location(spotted_entity_id)
 		spotted.emit(spotted_entity_id)
 
-	if body is Objective && !body.blue && attack_mission.munitions_onboard > 0:
-		var damage = 1
+	if body is Objective && body.team != team && attack_mission.munitions_onboard > 0:
 		attack_mission.area.set_deferred("disabled", true)
-		var objective_id = body.objective_id
-		cprint("Attackers struck ", get_parent().get_parent().objectives[objective_id].codename, "!")
-		body.lose_health.rpc(damage)
-		attack_mission.spend_munitions()
-		sfx.play_got_em()
-		for id in admirals:
-			if !admirals[id].blue:
-				transmit_objective_struck.rpc_id(id, objective_id)
+		get_parent().get_parent().resolve_host_attack(self, body)
 
 func _on_munitions_used():
 	munitions -= 1
-	%HUD.munitions_used()
-
-@rpc("any_peer", "call_local", "reliable")
-func deal_damage(in_id):
-	var attacker_id = multiplayer.get_remote_sender_id()
-	print(self.entity_id, " running deal_damage()") 
-	admirals[in_id].health -= 1 #tämä vie etäpäältä hiparia
-	admirals[in_id].damage_taken.emit()
-	admirals[in_id].cprint("Taking damage! Health is now ", admirals[in_id].health)
-	if is_instance_valid(sfx):
-		sfx.play_bombhit()
-	if admirals[in_id].health <= 0:
-		destroy(in_id)
-		if local_id == attacker_id:
-			score(ScoredEvent.ScoreSource.AdmiralDestroyed)
-	else:
-		if local_id == attacker_id:
-			score(ScoredEvent.ScoreSource.AdmiralDamaged)
+	if is_player:
+		%HUD.sync_mission_resources(aviation_fuel, munitions)
 
 func destroy(destroyed_id):
 	#if destroyed_id == local_id: 
@@ -375,6 +416,15 @@ func destroy(destroyed_id):
 	cprint(get_playername(destroyed_id), " has been incapacitated!")
 	admirals[destroyed_id].cprint("You have been incapacitated! Limp back to safety if you can")
 
+
+func apply_host_combat_state(new_health: int, destroyed: bool) -> void:
+	health = new_health
+	if destroyed and not is_destroyed:
+		is_destroyed = true
+		set_visual()
+		max_speed = min_speed
+	damage_taken.emit()
+
 func get_playername(in_entity_id):
 	return admirals[in_entity_id].entity_playername
 
@@ -384,7 +434,7 @@ func score(source, in_id = local_id, in_team = team):
 	scored_event.init(get_tick(), points, in_id, in_team, source)
 	event_tracker.store_event(scored_event)
 
-@rpc("any_peer")
+@rpc("authority", "reliable")
 func transmit_objective_struck(objective_id):
 	var message = "Objective " + get_parent().get_parent().objectives[objective_id].codename + " has been struck by enemy task force!"
 	admirals[local_id].cprint(message)
